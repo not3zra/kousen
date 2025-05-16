@@ -6,7 +6,7 @@
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1"
   },
-  "workspaces":[
+  "workspaces": [
     "app/*"
   ],
   "repository": {
@@ -20,5 +20,8 @@
   "bugs": {
     "url": "https://github.com/not3zra/torrent-streaming-app/issues"
   },
-  "homepage": "https://github.com/not3zra/torrent-streaming-app#readme"
+  "homepage": "https://github.com/not3zra/torrent-streaming-app#readme",
+  "trustedDependencies": [
+    "node-datachannel"
+  ]
 }

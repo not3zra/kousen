@@ -8,6 +8,12 @@
     "jsx": "react-jsx",
     "allowJs": true,
 
+    "typeRoots": [
+      "./node_modules/@types",
+      "./types"
+    ],
+
+
     // Bundler mode
     "moduleResolution": "bundler",
     "allowImportingTsExtensions": true,
@@ -24,5 +30,11 @@
     "noUnusedLocals": false,
     "noUnusedParameters": false,
     "noPropertyAccessFromIndexSignature": false
-  }
+  },
+  
+  "include": [
+    "types/**/*",
+    "*.ts",
+    "app/**/*"
+  ]
 }

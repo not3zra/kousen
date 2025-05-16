@@ -4,13 +4,15 @@
   "type": "module",
   "private": true,
   "devDependencies": {
-    "@types/bun": "latest",
-    "@types/webtorrent": "^0.110.0"
+    "@types/bun": "latest"
   },
   "peerDependencies": {
     "typescript": "^5"
   },
   "dependencies": {
-    "webtorrent": "^2.6.6"
+    "@types/torrent-stream": "^0.0.9",
+    "node-datachannel": "^0.27.0",
+    "node-gyp": "^11.2.0",
+    "torrent-stream": "^1.2.1"
   }
 }

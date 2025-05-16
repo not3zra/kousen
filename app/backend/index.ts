@@ -1,3 +1,5 @@
+import { handleTorrentRequest } from "./api/routes/torrent";
+
 const PORT= process.env.PORT || 3001;
 
 console.log(`Server starting at port: ${PORT}`);
@@ -13,8 +15,7 @@ const server = Bun.serve({
         console.log(`Received request: ${method} ${path}`);
 
         if(path.startsWith("/api/torrent")){
-            return new Response("The torrent page works lol",{status:200})
-            // return handleTorrentRequest(req);
+            return handleTorrentRequest(req);
         }
 
         if(path === '/'){
