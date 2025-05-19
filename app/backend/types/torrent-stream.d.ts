@@ -1,10 +1,15 @@
 declare module 'torrent-stream' {
     import { Readable } from 'stream';
 
+    export interface ReadStreamOptions {
+        start: number;
+        end: number;
+    }
+
     export interface TorrentFile {
         path: string;
         length: number;
-        createReadStream: () => Readable;
+        createReadStream: (opts?: ReadStreamOptions) => Readable;
     }
 
     export interface Swarm {
@@ -16,6 +21,7 @@ declare module 'torrent-stream' {
         files: TorrentFile[];
         infoHash: string;
         swarm: Swarm;
+        torrent?: { name: string }; // Optional metadata
         on(event: string, callback: (...args: any[]) => void): void;
         destroy(callback?: () => void): void;
     }

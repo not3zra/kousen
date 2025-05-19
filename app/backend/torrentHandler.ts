@@ -12,7 +12,9 @@ interface TorrentInfo {
         name: string;
         length: number;
         path: string;
+        originalIndex: number;
     }[];
+    preferredFileIndex: number;
     progress: number;
     downloadSpeed: number;
     uploadSpeed: number;
@@ -25,6 +27,7 @@ interface TorrentInfo {
 
 const activeEngines = new Map<string, Torrent>();
 const torrentInfoMap = new Map<string, TorrentInfo>();
+const handledIdleEvents = new Set<string>();
 export const torrentEvents = new EventEmitter();
 
 // Define storage paths
@@ -47,7 +50,7 @@ try {
         logWithTimestamp(`Using existing download directory: ${torrentStoragePath}`);
     }
 } catch (error) {
-    console.error(`Error creating download directory:`, error);
+    console.error(`Error creating download directory: ${error}`);
 }
 
 try {
@@ -58,18 +61,23 @@ try {
         logWithTimestamp(`Using existing temporary directory: ${tmpPath}`);
     }
 } catch (error) {
-    console.error(`Error creating temporary directory: ${tmpPath}:`, error);
+    console.error(`Error creating temporary directory: ${tmpPath}: ${error}`);
 }
 
 // Add torrent
 export function addTorrent(magnetLink: string): string {
+    // Validate magnet link
+    if (!magnetLink.startsWith('magnet:?')) {
+        throw new Error(`Invalid magnet link: ${magnetLink}`);
+    }
+
     // Ensure storage paths exist
     if (!fs.existsSync(torrentStoragePath)) {
         try {
             fs.mkdirSync(torrentStoragePath, { recursive: true });
             logWithTimestamp(`Created download directory in addTorrent: ${torrentStoragePath}`);
         } catch (error) {
-            throw new Error(`Cannot add torrent: download directory ${torrentStoragePath} is inaccessible`);
+            throw new Error(`Cannot add torrent: download directory ${torrentStoragePath} is inaccessible: ${error}`);
         }
     }
     if (!fs.existsSync(tmpPath)) {
@@ -77,7 +85,7 @@ export function addTorrent(magnetLink: string): string {
             fs.mkdirSync(tmpPath, { recursive: true });
             logWithTimestamp(`Created temporary directory in addTorrent: ${tmpPath}`);
         } catch (error) {
-            console.error(`Failed to create temporary directory: ${tmpPath}`, error);
+            console.error(`Failed to create temporary directory: ${tmpPath}: ${error}`);
         }
     }
 
@@ -98,6 +106,7 @@ export function addTorrent(magnetLink: string): string {
             infoHash: engine.infoHash,
             name: 'Fetching metadata...',
             files: [],
+            preferredFileIndex: 0,
             progress: 0,
             downloadSpeed: 0,
             uploadSpeed: 0,
@@ -110,23 +119,48 @@ export function addTorrent(magnetLink: string): string {
 
         engine.on('ready', () => {
             logWithTimestamp(`Torrent ready: ${engine.infoHash}`);
-            const info = torrentInfoMap.get(engine.infoHash);
-            if (info) {
-                info.name = 'Unknown'; // name not directly available, set in TorrentInfo
-                info.downloadPath = torrentDir;
-                info.files = engine.files.map((file) => ({
-                    name: path.basename(file.path),
-                    length: file.length,
-                    path: file.path,
-                }));
-                info.ready = true;
-                info.state = info.progress < 1 ? 'downloading' : 'seeding';
-                torrentInfoMap.set(engine.infoHash, info);
+            const maybeInfo = torrentInfoMap.get(engine.infoHash);
+            if (!maybeInfo) {
+                logWithTimestamp(`Torrent info not found for ${engine.infoHash}`);
+                return;
+            }
+            const info: TorrentInfo = maybeInfo;
 
-                // Pre-create directories and placeholders
-                engine.files.forEach((file) => {
-                    const outputPath = path.join(torrentDir, file.path);
-                    const outputDir = path.dirname(outputPath);
+            info.name = (engine as any).torrent?.name || 'Unknown';
+            info.downloadPath = torrentDir;
+            // Map and sort files to prioritize video formats
+            const mappedFiles = engine.files.map((file, index) => ({
+                name: path.basename(file.path) || 'unknown',
+                length: file.length,
+                path: file.path,
+                originalIndex: index,
+            }));
+            info.files = mappedFiles.sort((a, b) => {
+                const aIsVideo = /\.(mp4|webm|ogg)$/i.test(a.name);
+                const bIsVideo = /\.(mp4|webm|ogg)$/i.test(b.name);
+                if (aIsVideo && !bIsVideo) return -1;
+                if (!aIsVideo && bIsVideo) return 1;
+                return b.length - a.length; // Prefer larger files
+            });
+            if (info.files.length > 0) {
+                // Safe: info.files.length > 0 ensures info.files[0] exists
+                info.preferredFileIndex = info.files[0]!.originalIndex;
+            } else {
+                logWithTimestamp(`No files found for torrent ${engine.infoHash}`);
+                info.preferredFileIndex = 0;
+            }
+            info.ready = true;
+            info.state = info.progress < 1 ? 'downloading' : 'seeding';
+            torrentInfoMap.set(engine.infoHash, info);
+
+            // Debug swarm properties
+            logWithTimestamp(`Swarm properties: ${JSON.stringify(Object.keys(engine.swarm))}`);
+
+            // Pre-create directories and placeholders
+            engine.files.forEach((file) => {
+                const outputPath = path.join(torrentDir, file.path);
+                const outputDir = path.dirname(outputPath);
+                try {
                     if (!fs.existsSync(outputDir)) {
                         fs.mkdirSync(outputDir, { recursive: true });
                         logWithTimestamp(`Created output directory: ${outputDir}`);
@@ -135,11 +169,13 @@ export function addTorrent(magnetLink: string): string {
                         fs.writeFileSync(outputPath, '');
                         logWithTimestamp(`Created placeholder file: ${outputPath}`);
                     }
-                });
+                } catch (error) {
+                    console.error(`Error creating placeholder for ${outputPath}: ${error}`);
+                }
+            });
 
-                torrentEvents.emit('torrentReady', engine.infoHash, info);
-                logWithTimestamp(`Torrent files: ${info.files.map(f => f.path).join(', ')}`);
-            }
+            torrentEvents.emit('torrentReady', engine.infoHash, info);
+            logWithTimestamp(`Torrent files: ${info.files.map(f => f.path).join(', ')}`);
         });
 
         engine.on('torrent', () => {
@@ -151,9 +187,9 @@ export function addTorrent(magnetLink: string): string {
             if (info) {
                 const totalSize = engine.files.reduce((sum, file) => sum + file.length, 0);
                 info.progress = totalSize > 0 ? engine.swarm.downloaded / totalSize : 0;
-                info.downloadSpeed = 0; // torrent-stream doesn't provide speed
+                info.downloadSpeed = 0; // Not available
                 info.uploadSpeed = 0;
-                info.peers = 0; // peers not available, set to 0
+                info.peers = 0; // Not available
                 info.state = info.progress < 1 ? 'downloading' : 'seeding';
                 torrentInfoMap.set(engine.infoHash, info);
                 torrentEvents.emit('torrentProgress', engine.infoHash, {
@@ -167,6 +203,11 @@ export function addTorrent(magnetLink: string): string {
         });
 
         engine.on('idle', async () => {
+            if (handledIdleEvents.has(engine.infoHash)) {
+                logWithTimestamp(`Skipping duplicate idle event for ${engine.infoHash}`);
+                return;
+            }
+            handledIdleEvents.add(engine.infoHash);
             logWithTimestamp(`Torrent done: ${engine.infoHash}`);
             const info = torrentInfoMap.get(engine.infoHash);
             if (info) {
@@ -181,13 +222,13 @@ export function addTorrent(magnetLink: string): string {
                         logWithTimestamp(`Torrent ${engine.infoHash} failed verification`);
                     }
                 } catch (error) {
-                    console.error(`Verification error for ${engine.infoHash}:`, error);
+                    console.error(`Verification error for ${engine.infoHash}: ${error}`);
                 }
             }
         });
 
         engine.on('error', (err: Error) => {
-            console.error(`Torrent error ${engine.infoHash}:`, err);
+            console.error(`Torrent error ${engine.infoHash}: ${err}`);
             if (err.message.includes('ENOENT')) {
                 console.error(`ENOENT: Path: ${(err as any).path}, Syscall: ${(err as any).syscall}`);
             }
@@ -202,7 +243,7 @@ export function addTorrent(magnetLink: string): string {
 
         return engine.infoHash;
     } catch (error) {
-        console.error('Failed to add torrent:', error);
+        console.error(`Failed to add torrent: ${error}`);
         throw error;
     }
 }
@@ -243,16 +284,25 @@ export function getTorrentInfo(infoHash: string): TorrentInfo | undefined {
 }
 
 // Get torrent file for streaming
-export function getTorrentFile(infoHash: string, fileIndex: number): Readable | undefined {
+export function getTorrentFile(infoHash: string, fileIndex: number, range?: { start: number; end: number }): Readable | undefined {
     const engine = activeEngines.get(infoHash);
     if (!engine || !engine.files || fileIndex < 0 || fileIndex >= engine.files.length) {
+        logWithTimestamp(`getTorrentFile failed: Invalid engine or fileIndex ${fileIndex} for ${infoHash}`);
         return undefined;
     }
     const file = engine.files[fileIndex];
     if (!file) {
+        logWithTimestamp(`getTorrentFile failed: File at index ${fileIndex} not found for ${infoHash}`);
         return undefined;
     }
-    return file.createReadStream();
+    try {
+        const stream = file.createReadStream(range ? { start: range.start, end: range.end } : undefined);
+        logWithTimestamp(`Streaming file: ${file.path} for ${infoHash}${range ? ` (range: ${range.start}-${range.end})` : ''}`);
+        return stream;
+    } catch (error) {
+        console.error(`Error creating stream for ${file.path}: ${error}`);
+        return undefined;
+    }
 }
 
 // Get all torrent info
@@ -273,6 +323,7 @@ export function removeTorrent(infoHash: string): void {
         logWithTimestamp(`Torrent removed: ${infoHash}`);
         activeEngines.delete(infoHash);
         torrentInfoMap.delete(infoHash);
+        handledIdleEvents.delete(infoHash);
         torrentEvents.emit('torrentRemoved', infoHash);
 
         if (torrentPath && fs.existsSync(torrentPath)) {
@@ -280,7 +331,7 @@ export function removeTorrent(infoHash: string): void {
                 fs.rmSync(torrentPath, { recursive: true, force: true });
                 logWithTimestamp(`Removed torrent data directory: ${torrentPath}`);
             } catch (error) {
-                console.error(`Error removing torrent data directory ${torrentPath}:`, error);
+                console.error(`Error removing torrent data directory ${torrentPath}: ${error}`);
                 torrentEvents.emit('torrentError', infoHash, `Failed to remove torrent data: ${error instanceof Error ? error.message : String(error)}`);
             }
         }
@@ -295,5 +346,6 @@ process.on('beforeExit', () => {
     }
     activeEngines.clear();
     torrentInfoMap.clear();
+    handledIdleEvents.clear();
     logWithTimestamp('Torrent engines destroyed');
 });

@@ -1,4 +1,5 @@
 import { handleTorrentRequest } from "./api/routes/torrent";
+import { handleStreamRequest } from './api/routes/stream';
 
 const PORT= process.env.PORT || 3001;
 
@@ -16,6 +17,10 @@ const server = Bun.serve({
 
         if(path.startsWith("/api/torrent")){
             return handleTorrentRequest(req);
+        }
+
+        if(path.startsWith("/api/stream")){
+            return handleStreamRequest(req);
         }
 
         if(path === '/'){
