@@ -1,3 +1,6 @@
+/// <reference types="bun-types" />
+
+
 import { handleTorrentRequest } from "./api/routes/torrent";
 import { handleStreamRequest } from './api/routes/stream';
 

@@ -8,12 +8,14 @@
       "name": "backend",
       "dependencies": {
         "@types/torrent-stream": "^0.0.9",
+        "mime-types": "^3.0.1",
         "node-datachannel": "^0.27.0",
         "node-gyp": "^11.2.0",
         "torrent-stream": "^1.2.1",
       },
       "devDependencies": {
         "@types/bun": "latest",
+        "bun-types": "^1.2.13",
       },
       "peerDependencies": {
         "typescript": "^5",

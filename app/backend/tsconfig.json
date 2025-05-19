@@ -13,7 +13,6 @@
       "./types"
     ],
 
-
     // Bundler mode
     "moduleResolution": "bundler",
     "allowImportingTsExtensions": true,
@@ -35,6 +34,6 @@
   "include": [
     "types/**/*",
     "*.ts",
-    "app/**/*"
+    "app/**/*",
   ]
 }
