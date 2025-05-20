@@ -23,5 +23,8 @@
   "homepage": "https://github.com/not3zra/torrent-streaming-app#readme",
   "trustedDependencies": [
     "node-datachannel"
-  ]
+  ],
+  "devDependencies": {
+    "@types/bun": "^1.2.13"
+  }
 }

@@ -129,19 +129,12 @@ export function addTorrent(magnetLink: string): string {
             info.name = (engine as any).torrent?.name || 'Unknown';
             info.downloadPath = torrentDir;
             // Map and sort files to prioritize video formats
-            const mappedFiles = engine.files.map((file, index) => ({
+           info.files = engine.files.map((file, index) => ({
                 name: path.basename(file.path) || 'unknown',
                 length: file.length,
                 path: file.path,
                 originalIndex: index,
             }));
-            info.files = mappedFiles.sort((a, b) => {
-                const aIsVideo = /\.(mp4|webm|ogg)$/i.test(a.name);
-                const bIsVideo = /\.(mp4|webm|ogg)$/i.test(b.name);
-                if (aIsVideo && !bIsVideo) return -1;
-                if (!aIsVideo && bIsVideo) return 1;
-                return b.length - a.length; // Prefer larger files
-            });
             if (info.files.length > 0) {
                 // Safe: info.files.length > 0 ensures info.files[0] exists
                 info.preferredFileIndex = info.files[0]!.originalIndex;
