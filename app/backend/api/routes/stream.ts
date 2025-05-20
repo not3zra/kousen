@@ -1,4 +1,4 @@
-import { getTorrentInfo, getTorrentFile } from '../../torrentHandler';
+import { getTorrentInfo, getTorrentFile, activeEngines } from '../../torrentHandler';
 import path from 'path';
 import { Readable } from 'stream';
 
@@ -38,6 +38,12 @@ export async function handleStreamRequest(req: Request): Promise<Response> {
             console.warn(`Streaming failed: Invalid fileIndex: ${fileIndexString}`);
             return new Response("Invalid fileIndex", { status: 400 });
         }
+        
+        const engine = activeEngines.get(infoHash);
+        if (!engine) {
+        return new Response("Torrent engine not found", { status: 404 });
+        }
+        
 
         console.log(`Attempting to stream file index ${fileIndex} from torrent ${infoHash}`);
 
@@ -48,11 +54,34 @@ export async function handleStreamRequest(req: Request): Promise<Response> {
             return new Response(status, { status: 404 });
         }
 
+        if (!torrentInfo.files || fileIndex >= torrentInfo.files.length) {
+            console.warn(`Streaming failed: Invalid file index ${fileIndex} for torrent ${infoHash}`);
+            return new Response(`File info not found for index ${fileIndex}`, { status: 404 });
+        }
+
         const fileInfo = torrentInfo.files[fileIndex];
         if (!fileInfo) {
             console.warn(`Streaming failed: File info not found in torrentInfo for index ${fileIndex} on torrent ${infoHash}`);
             return new Response(`File info not found for index ${fileIndex}`, { status: 404 });
         }
+
+        engine.files.forEach((file, idx) => {
+            const fileInfo = torrentInfo.files[idx];
+            if (!fileInfo) {
+                console.warn(`Streaming failed: File info not found in torrentInfo for index ${idx} on torrent ${infoHash}`);
+                return; 
+            }
+
+            if (idx === fileIndex) {
+                file.select?.();
+                console.log(`Selected file ${idx}: ${file.path}`);
+            } else {
+                file.deselect?.();
+                console.log(`Deselected file ${idx}: ${file.path}`);
+            }
+        });
+
+
 
         console.log(`Found file info for streaming: ${fileInfo.name} (Size: ${fileInfo.length} bytes)`);
 

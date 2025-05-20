@@ -25,7 +25,7 @@ interface TorrentInfo {
     downloadPath?: string;
 }
 
-const activeEngines = new Map<string, Torrent>();
+export const activeEngines = new Map<string, Torrent>();
 const torrentInfoMap = new Map<string, TorrentInfo>();
 const handledIdleEvents = new Set<string>();
 export const torrentEvents = new EventEmitter();

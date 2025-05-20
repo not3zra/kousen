@@ -10,6 +10,8 @@ declare module 'torrent-stream' {
         path: string;
         length: number;
         createReadStream: (opts?: ReadStreamOptions) => Readable;
+        select: () => void;
+        deselect: () => void;
     }
 
     export interface Swarm {
