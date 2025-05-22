@@ -19,7 +19,8 @@
   },
 
   "scripts": {
-  "dev": "bun --watch index.ts"
+  "dev": "bun --watch index.ts",
+  "test": "jest"
   }
 
 }

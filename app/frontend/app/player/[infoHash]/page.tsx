@@ -1,55 +1,78 @@
 'use client';
 
-import VideoPlayer from "@/components/VideoPlayer";
+import { useEffect, useState } from "react";
+import { useParams, useRouter } from "next/navigation";
 import { fetchTorrentInfo } from "@/lib/api";
 import { TorrentInfo as TorrentInfoType, TorrentFile } from "@/types/torrent";
-import { useEffect, useState } from "react";
-import { useParams } from "next/navigation";
-import TorrentInfoDisplay from "@/components/TorrentInfo";
-import FileSelector from "@/components/FileSelector";
+import FileSelector from "@/components/FileSelector"; // Keep this import for the FileSelector component
+import { isStreamableVideo } from "@/lib/utils";
 
-export default function Stream() {
-  const params = useParams();
-  const infoHash = params?.infoHash as string;
 
+export default function AutoRedirectStream() {
+  const { infoHash } = useParams();
+  const router = useRouter();
   const [torrentInfo, setTorrentInfo] = useState<TorrentInfoType | null>(null);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [selectedFile, setSelectedFile] = useState<TorrentFile | null>(null);
-  const [showDetails, setShowDetails] = useState<boolean>(false);
+  const [manualMode, setManualMode] = useState(false);
+  const [unsupportedMessage, setUnsupportedMessage] = useState<string | null>(null);
+
 
   useEffect(() => {
     let intervalId: NodeJS.Timeout;
 
-    async function loadTorrentInfo() {
+    const loadTorrent = async () => {
       try {
-        setLoading(true);
-        const data = await fetchTorrentInfo(infoHash);
-        setTorrentInfo(data);
-        setError(null);
-      } catch (error) {
-        setError(
-          "Failed to load torrent info: " +
-            (error instanceof Error ? error.message : String(error))
-        );
+        const data = await fetchTorrentInfo(infoHash as string);
+        setTorrentInfo(data); // Always update torrentInfo
+
+        if (data.ready) {
+            clearInterval(intervalId); // Stop polling once metadata is ready
+            // Attempt to find a streamable video
+            const playable = data.files.find(f => isStreamableVideo(f.name));
+            if (playable) {
+                // If a playable file is found, redirect to the player page
+                router.replace(`/player/${infoHash}/${playable.originalIndex}`);
+            } else {
+                // If no playable file is found, switch to manual selection mode
+                setManualMode(true);
+            }
+        } else {
+            // If not ready, ensure we stay in loading or manual mode if already there
+            // and continue polling
+            setLoading(true); // Keep loading state true if metadata is not ready
+        }
+      } catch (err) {
+        setError("Failed to load torrent info: " + (err instanceof Error ? err.message : String(err)));
+        if (intervalId) clearInterval(intervalId); // Stop polling on error
       } finally {
-        setLoading(false);
+        setLoading(false); // Set loading to false after first attempt
       }
-    }
+    };
 
     if (infoHash) {
-      loadTorrentInfo();
-      intervalId = setInterval(loadTorrentInfo, 3000); // poll every 3 seconds
+      loadTorrent(); // Initial load
+      intervalId = setInterval(loadTorrent, 3000); // Start polling
     }
 
+    // Cleanup function to clear the interval when the component unmounts
     return () => {
-      if (intervalId) clearInterval(intervalId);
+        if (intervalId) clearInterval(intervalId);
     };
-  }, [infoHash]);
+  }, [infoHash, router]); // Depend on infoHash and router for effect re-runs
 
-  if (loading && !torrentInfo) {
-    // Initial load spinner
-    return <div className="text-center p-4">Loading torrent info...</div>;
+
+  function handleManualSelection(file: TorrentFile) {
+    // Now, allow selection of any file that is streamable (natively or via transcoding)
+    if (isStreamableVideo(file.name)) {
+      router.replace(`/player/${infoHash}/${file.originalIndex}`);
+    } else {
+      setUnsupportedMessage(`"${file.name}" is not a recognized video format for streaming.`);
+    }
+  }
+
+  if (loading) {
+    return <div className="text-center p-4">Scanning torrent for playable files...</div>;
   }
 
   if (error) {
@@ -57,23 +80,13 @@ export default function Stream() {
       <div className="text-center p-4 text-red-500">
         <p>{error}</p>
         <button
+          className="mt-4 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700"
           onClick={() => {
             setError(null);
             setLoading(true);
-            fetchTorrentInfo(infoHash)
-              .then((data) => {
-                setTorrentInfo(data);
-                setError(null);
-              })
-              .catch((err) =>
-                setError(
-                  "Failed to load torrent info: " +
-                    (err instanceof Error ? err.message : String(err))
-                )
-              )
-              .finally(() => setLoading(false));
+            // Re-trigger the useEffect by changing infoHash or a dummy state if needed
+            // For now, simply setting loading to true will make it re-evaluate on next render
           }}
-          className="mt-4 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700"
         >
           Retry
         </button>
@@ -81,34 +94,31 @@ export default function Stream() {
     );
   }
 
-  if (!torrentInfo) {
-    return (
-      <div className="text-center p-4 text-gray-500">
-        No torrent info available.
-      </div>
-    );
+  // If torrentInfo is not yet available, or files are not yet ready,
+  // and we are not in manual mode, show a waiting message.
+  if (!torrentInfo || (!torrentInfo.ready && !manualMode)) {
+      return (
+          <div className="text-center p-4 text-gray-500">
+              <p>Waiting for torrent metadata to be ready...</p>
+              {torrentInfo && <p className="text-sm">Current State: {torrentInfo.state}</p>}
+          </div>
+      );
   }
 
+  // If torrentInfo is ready but no streamable files, or we are in manual mode
   return (
-    <main className="flex min-h-screen flex-col items-center p-4">
+    <div className="p-4 text-center">
       <h1 className="text-2xl font-bold mb-4">{torrentInfo.name}</h1>
-
-      <FileSelector files={torrentInfo.files} onSelect={setSelectedFile} />
-
-      <button
-        onClick={() => setShowDetails((prev) => !prev)}
-        className="my-4 px-4 py-2 bg-gray-700 text-white rounded hover:bg-gray-600"
-      >
-        {showDetails ? "Hide Torrent Details" : "Show Torrent Details"}
-      </button>
-
-      {showDetails && (
-        <TorrentInfoDisplay info={torrentInfo} fileIndex={selectedFile?.originalIndex ?? 0} />
+      {manualMode && (
+        <>
+          <p className="mb-2">No automatically playable video file found. Please select a file manually:</p>
+          {/* FileSelector component already uses isStreamableVideo internally */}
+          <FileSelector files={torrentInfo.files} onSelect={handleManualSelection} />
+          {unsupportedMessage && (
+            <div className="mt-4 text-red-500">{unsupportedMessage}</div>
+          )}
+        </>
       )}
-
-      <br />
-
-      {selectedFile && <VideoPlayer infoHash={infoHash} fileIndex={selectedFile.originalIndex} />}
-    </main>
+    </div>
   );
 }

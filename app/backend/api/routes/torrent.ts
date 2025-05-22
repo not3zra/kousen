@@ -17,17 +17,6 @@ export async function handleTorrentRequest(req:Request) {
 
     const infoHashMatch = relativePath.match(/^\/([a-f0-9]{40})$/i);
 
-    if (req.method === 'OPTIONS') {
-    return new Response(null, {
-        status: 204,
-        headers: {
-        'Access-Control-Allow-Origin': 'http://localhost:3000',
-        'Access-Control-Allow-Methods': 'POST, GET, OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type',
-        },
-    });
-    }
-
     if( method === "GET" && infoHashMatch){
         const infoHash: string = infoHashMatch[1]!;
         console.log(`Matched GET /api/torrent/:infoHash with infoHash: ${infoHash}`);
@@ -60,7 +49,7 @@ async function handleAddTorrent(req: Request): Promise<Response> {
              return new Response(JSON.stringify({ error: 'Missing or invalid magnetURI in request body' }), {
                 status: 400,
                 headers: { 'Content-Type': 'application/json',
-                    "Access-Control-Allow-Origin": "http://localhost:3000",
+                    'Access-Control-Allow-Origin': 'http://localhost:3000',
                  },
             });
         }
@@ -75,7 +64,7 @@ async function handleAddTorrent(req: Request): Promise<Response> {
         return new Response(JSON.stringify({ success: true, infoHash: infoHash }), {
             status: 200,
             headers: { 'Content-Type': 'application/json',
-                    "Access-Control-Allow-Origin": "http://localhost:3000",
+                'Access-Control-Allow-Origin': 'http://localhost:3000',
              },
         });
     }catch(error){
@@ -84,7 +73,7 @@ async function handleAddTorrent(req: Request): Promise<Response> {
         return new Response(JSON.stringify({  error: 'Failed to add torrent', details: error instanceof Error ? error.message : String(error)  }), {
             status: 500,
             headers: { 'Content-Type': 'application/json',
-                    "Access-Control-Allow-Origin": "http://localhost:3000",
+                'Access-Control-Allow-Origin': 'http://localhost:3000',
                  },
             });
     }

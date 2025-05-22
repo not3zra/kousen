@@ -1,3 +1,5 @@
+// src/torrentHandler.ts
+
 import torrentStream from 'torrent-stream';
 import { type Torrent } from 'torrent-stream';
 import { EventEmitter } from 'events';
@@ -62,6 +64,50 @@ try {
     }
 } catch (error) {
     console.error(`Error creating temporary directory: ${tmpPath}: ${error}`);
+}
+
+/**
+ * Reads the entire content of a specified file from the torrent into a Buffer.
+ * This is useful for small files like subtitles that need to be processed in memory.
+ * @param infoHash The info hash of the torrent.
+ * @param fileIndex The index of the file within the torrent.
+ * @returns A Promise that resolves with the file content as a Buffer, or rejects on error.
+ */
+export function readFileContent(infoHash: string, fileIndex: number): Promise<Buffer> {
+    return new Promise((resolve, reject) => {
+        const engine = activeEngines.get(infoHash); // Use activeEngines
+        if (!engine) {
+            return reject(new Error(`Torrent with infoHash ${infoHash} not found.`));
+        }
+        if (!engine.files || fileIndex < 0 || fileIndex >= engine.files.length) {
+            return reject(new Error(`File at index ${fileIndex} not found in torrent ${infoHash}.`));
+        }
+
+        const file = engine.files[fileIndex];
+
+        if (!file) {
+            return reject(new Error(`File object at index ${fileIndex} is unexpectedly undefined for torrent ${infoHash}.`));
+        }
+        const chunks: Buffer[] = [];
+        let totalLength = 0;
+
+        // Create a readable stream for the file
+        const stream = file.createReadStream();
+
+        stream.on('data', (chunk: Buffer) => {
+            chunks.push(chunk);
+            totalLength += chunk.length;
+        });
+
+        stream.on('end', () => {
+            resolve(Buffer.concat(chunks, totalLength));
+        });
+
+        stream.on('error', (err: Error) => {
+            console.error(`Error reading file ${file.path} from torrent ${infoHash}:`, err); // Use file.path for logging
+            reject(new Error(`Failed to read file content: ${err.message}`));
+        });
+    });
 }
 
 // Add torrent
@@ -129,7 +175,7 @@ export function addTorrent(magnetLink: string): string {
             info.name = (engine as any).torrent?.name || 'Unknown';
             info.downloadPath = torrentDir;
             // Map and sort files to prioritize video formats
-           info.files = engine.files.map((file, index) => ({
+            info.files = engine.files.map((file, index) => ({
                 name: path.basename(file.path) || 'unknown',
                 length: file.length,
                 path: file.path,
@@ -307,20 +353,31 @@ export function getAllTorrentInfo(): TorrentInfo[] {
 export function removeTorrent(infoHash: string): void {
     const engine = activeEngines.get(infoHash);
     if (!engine) {
-        console.warn(`Attempted to remove non-existent torrent: ${infoHash}`);
+        console.warn(`[${new Date().toISOString()}] Attempted to remove non-existent torrent: ${infoHash}`);
         return;
     }
 
+    // Add a check to prevent immediate re-entry if `destroy` is synchronous or causes a rapid loop
+    if ((engine as any).__isDestroying) { // Custom flag to prevent re-entry
+        console.warn(`[${new Date().toISOString()}] Torrent ${infoHash} is already in process of being destroyed. Skipping duplicate call.`);
+        return;
+    }
+    (engine as any).__isDestroying = true; // Mark as destroying
+
     const torrentPath = torrentInfoMap.get(infoHash)?.downloadPath;
+    
+    logWithTimestamp(`Attempting to destroy torrent engine: ${infoHash}`);
     engine.destroy(() => {
-        logWithTimestamp(`Torrent removed: ${infoHash}`);
+        logWithTimestamp(`Torrent engine destroyed callback: ${infoHash}`);
         activeEngines.delete(infoHash);
         torrentInfoMap.delete(infoHash);
         handledIdleEvents.delete(infoHash);
         torrentEvents.emit('torrentRemoved', infoHash);
+        (engine as any).__isDestroying = false; // Reset flag after destruction
 
         if (torrentPath && fs.existsSync(torrentPath)) {
             try {
+                logWithTimestamp(`Attempting to remove torrent data directory: ${torrentPath}`);
                 fs.rmSync(torrentPath, { recursive: true, force: true });
                 logWithTimestamp(`Removed torrent data directory: ${torrentPath}`);
             } catch (error) {
@@ -333,12 +390,18 @@ export function removeTorrent(infoHash: string): void {
 
 // Cleanup on process exit
 process.on('beforeExit', () => {
-    logWithTimestamp('Cleaning up torrent engines...');
+    logWithTimestamp('Process beforeExit: Cleaning up torrent engines...');
     for (const engine of activeEngines.values()) {
-        engine.destroy();
+        if (!(engine as any).__isDestroying) { // Only destroy if not already destroying
+            logWithTimestamp(`Destroying engine ${engine.infoHash} on beforeExit.`);
+            engine.destroy();
+        } else {
+             logWithTimestamp(`Engine ${engine.infoHash} already destroying on beforeExit. Skipping.`);
+        }
     }
     activeEngines.clear();
     torrentInfoMap.clear();
     handledIdleEvents.clear();
-    logWithTimestamp('Torrent engines destroyed');
+    logWithTimestamp('Process beforeExit: Torrent engines destroyed and maps cleared.');
 });
+
