@@ -2,8 +2,8 @@ declare module 'torrent-stream' {
   import { Readable } from 'stream';
 
   export interface ReadStreamOptions {
-    start: number;
-    end: number;
+    start?: number;
+    end?: number;
   }
 
   export interface TorrentFile {
