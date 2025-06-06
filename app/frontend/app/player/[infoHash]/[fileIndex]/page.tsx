@@ -8,6 +8,7 @@ import { useParams, useRouter } from "next/navigation";
 import TorrentInfoDisplay from "@/components/TorrentInfo";
 import FileSelector from "@/components/FileSelector";
 import { isStreamableVideo } from "@/lib/utils";
+import HlsPlayerComponent from "@/components/HLSPlayer";
 
 export default function Stream() {
   const params = useParams();
@@ -112,7 +113,7 @@ export default function Stream() {
   <main className="relative h-screen bg-black overflow-hidden">
       {selectedFile && (
         <div className="fixed inset-0 z-0">
-          <VideoPlayer infoHash={infoHash} fileIndex={selectedFile.originalIndex} fileName={torrentInfo.name} allTorrentFiles={torrentInfo.files}/>
+          <HlsPlayerComponent infoHash={infoHash} fileIndex={selectedFile.originalIndex} fileName={selectedFile.name}/>
         </div>
       )}
       <button

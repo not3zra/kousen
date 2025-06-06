@@ -1,4 +1,4 @@
-// components/VideoPlayer.tsx
+// VideoPlayer.tsx
 'use client'; // This is a Client Component
 
 import React, { useRef, useState, useEffect, useCallback, useMemo } from 'react';
@@ -16,15 +16,27 @@ const BACKEND_URL = 'http://localhost:3001'; // Ensure this matches your backend
 // Helper function to determine if a file is a common video format (excluding MP4)
 const isTranscodableVideoFormat = (fileName: string): boolean => {
   const ext = fileName.split('.').pop()?.toLowerCase();
-  // Add or remove formats as needed for what FFmpeg can handle and you want to transcode
-  const transcodableExtensions = ['mkv', 'avi', 'mov', 'wmv', 'flv', 'ts', 'vob', 'mpg', 'mpeg'];
-  return ext !== 'mp4' && transcodableExtensions.includes(ext || '');
+  // These are formats that typically *require* transcoding for broad web browser compatibility
+  // and where direct stream might not provide duration easily via HTTP headers or metadata.
+  const transcodableExtensions = ['mkv', 'avi', 'mov', 'wmv', 'flv', 'ts', 'vob', 'mpg', 'mpeg', 'webm']; // Added webm, as sometimes it can be problematic too.
+  return transcodableExtensions.includes(ext || '');
+};
+
+// Helper function to check if it's a generally web-supported format (often playable directly)
+const isDirectlyPlayableFormat = (fileName: string): boolean => {
+  const ext = fileName.split('.').pop()?.toLowerCase();
+  // These formats are generally supported directly by browsers.
+  // We exclude HEVC/H.265 here explicitly as many browsers still don't natively support it in MP4 containers.
+  // If your backend serves H.265 in MP4 that browsers *can't* play directly,
+  // then you'd want to adjust this to treat such MP4s as 'transcodable' for duration fetching.
+  const directlyPlayableExtensions = ['mp4']; // Primarily MP4, assuming H.264 within.
+  return directlyPlayableExtensions.includes(ext || '');
 };
 
 export default function VideoPlayer({
   infoHash,
   fileIndex,
-  fileName, // The name of the currently selected file
+  fileName,
   allTorrentFiles,
 }: VideoPlayerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -37,80 +49,106 @@ export default function VideoPlayer({
   const [volume, setVolume] = useState(1);
   const [isMuted, setIsMuted] = useState(false);
   const [isFullScreen, setIsFullScreen] = useState(false);
-
-  // For auto-hide functionality
-  const [showControls, setShowControls] = useState(true); 
-  const controlsTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-
-  // For double-tap detection
-  const lastTapTimeRef = useRef<number>(0);
-  const tapTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-
-  // For draggable progress bar
-  const isDraggingRef = useRef(false);
-  // For buffered progress indicator
+  const [showControls, setShowControls] = useState(true);
   const [buffered, setBuffered] = useState(0);
-
-  // Subtitle states
   const [selectedSubtitleFileIndex, setSelectedSubtitleFileIndex] = useState<number | null>(null);
   const [showSubtitleDropdown, setShowSubtitleDropdown] = useState<boolean>(false);
   const [currentSubtitlePanel, setCurrentSubtitlePanel] = useState<'selector' | 'settings'>('selector');
-
-  const [subtitleFontSize, setSubtitleFontSize] = useState<number>(3.5); // Default font size in vmin
-  const [subtitleVerticalPosition, setSubtitleVerticalPosition] = useState<number>(10); // Default position from bottom in percentage
-
-  // Ref to track if the "showing subtitle" message has already been logged for the current selection
-  const loggedShowingSubtitleRef = useRef<number | null>(null);
-
-  // State to prevent re-selecting 0th index after user explicitly disables subtitles
+  const [subtitleFontSize, setSubtitleFontSize] = useState<number>(3.5);
+  const [subtitleVerticalPosition, setSubtitleVerticalPosition] = useState<number>(10);
   const [hasUserExplicitlyDisabledSubtitles, setHasUserExplicitlyDisabledSubtitles] = useState(false);
 
-  // Determine the stream URL based on file type and transcoding logic
-  const streamURL = useMemo(() => {
-    // Check if the current file is an MP4 (case-insensitive)
-    const isMp4 = fileName.toLowerCase().endsWith('.mp4');
+  const controlsTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const lastTapTimeRef = useRef<number>(0);
+  const tapTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const isDraggingRef = useRef(false);
+  const loggedShowingSubtitleRef = useRef<number | null>(null);
 
-    // If it's not MP4 but is a transcodable video format, use the transcode route
-    if (!isMp4 && isTranscodableVideoFormat(fileName)) {
-      console.log(`File "${fileName}" is not MP4, using transcoded MP4 stream.`);
+  // Determine if transcoding is needed for this file
+  const requiresTranscoding = useMemo(() => isTranscodableVideoFormat(fileName), [fileName]);
+
+  // Stream URL based on file type
+  const streamURL = useMemo(() => {
+    if (requiresTranscoding) {
+      console.log(`File "${fileName}" requires transcoding, using transcoded MP4 stream.`);
       return `${BACKEND_URL}/api/transcode/${infoHash}/${fileIndex}`;
     }
-    
-    // Otherwise, use the direct stream
-    console.log(`File "${fileName}" is MP4 or not a recognized transcodable format, using direct stream.`);
+    console.log(`File "${fileName}" is directly playable, using direct stream.`);
     return `${BACKEND_URL}/api/stream/${infoHash}/${fileIndex}`;
-  }, [infoHash, fileIndex, fileName]); // Re-evaluate when infoHash, fileIndex, or fileName changes
+  }, [infoHash, fileIndex, fileName, requiresTranscoding]);
 
-
-  // Filter SRT files from allTorrentFiles
+  // Subtitle tracks
   const srtSubtitleFiles = allTorrentFiles.filter(file => file.name.toLowerCase().endsWith('.srt'));
-
-  // Prepare captions array for the <video> element
   const videoPlayerCaptions = selectedSubtitleFileIndex !== null && infoHash
     ? [{
-        // Pass subtitleVerticalPosition as a query parameter to the captions proxy
         src: `/api/proxy-captions/${infoHash}/${selectedSubtitleFileIndex}?verticalPosition=${subtitleVerticalPosition}`,
-        srclang: 'en', // You might infer language from file name (e.g., 'movie.en.srt') or offer a selection
+        srclang: 'en',
         label: srtSubtitleFiles.find(f => f.originalIndex === selectedSubtitleFileIndex)?.name || 'Subtitle',
-        // Do NOT set default here. We manage mode via JS in useEffect.
-    }]
+      }]
     : [];
 
+  // Fetch duration from endpoint ONLY if transcoding is required
+  useEffect(() => {
+    let isMounted = true;
 
-  // --- Video Event Handlers ---
+    const fetchDurationFromEndpoint = async (attempt = 1) => {
+      try {
+        console.log(`[${new Date().toISOString()}] Fetching duration from /api/duration/${infoHash}/${fileIndex} (Attempt ${attempt})`);
+        const durationResponse = await fetch(`${BACKEND_URL}/api/duration/${infoHash}/${fileIndex}`, {
+          method: 'GET',
+          headers: { 'Accept': 'application/json' },
+        });
 
+        if (!durationResponse.ok) {
+          throw new Error(`HTTP ${durationResponse.status}: ${durationResponse.statusText}`);
+        }
+
+        const durationData = await durationResponse.json();
+        if (durationData?.duration && typeof durationData.duration === 'number' && durationData.duration > 0) {
+          console.log(`[${new Date().toISOString()}] Set duration from endpoint: ${durationData.duration} seconds`);
+          if (isMounted) setDuration(durationData.duration); // Ensure component is still mounted
+          return true;
+        } else {
+          throw new Error('Invalid duration data');
+        }
+      } catch (error) {
+        console.error(`[${new Date().toISOString()}] Duration fetch failed (Attempt ${attempt}):`, error);
+        if (isMounted && attempt === 1) {
+          // Retry once after 2 seconds
+          await new Promise(resolve => setTimeout(resolve, 2000));
+          return fetchDurationFromEndpoint(2);
+        }
+        return false;
+      }
+    };
+
+    // Only fetch duration from endpoint if transcoding is required
+    if (requiresTranscoding) {
+      console.log(`[${new Date().toISOString()}] File "${fileName}" requires transcoding, attempting to fetch duration from backend.`);
+      fetchDurationFromEndpoint();
+    } else {
+      console.log(`[${new Date().toISOString()}] File "${fileName}" is directly playable, relying on video metadata for duration.`);
+      // For directly playable formats, we'll wait for loadedmetadata event (handled in handleLoadedMetadata)
+    }
+
+    return () => {
+      isMounted = false;
+    };
+  }, [infoHash, fileIndex, fileName, requiresTranscoding]); // Add fileName and requiresTranscoding to dependencies
+
+  // Video event handlers
   const handlePlayPause = useCallback(() => {
     if (videoRef.current) {
-      if (videoRef.current.paused) { 
+      if (videoRef.current.paused) {
         videoRef.current.play().catch(error => {
           console.error("Error attempting to play video:", error);
-          setIsPlaying(false); 
+          setIsPlaying(false);
         });
       } else {
         videoRef.current.pause();
       }
     }
-  }, []); 
+  }, []);
 
   const handleTimeUpdate = useCallback(() => {
     if (videoRef.current) {
@@ -120,11 +158,17 @@ export default function VideoPlayer({
 
   const handleLoadedMetadata = useCallback(() => {
     if (videoRef.current) {
-      setDuration(videoRef.current.duration);
       setVolume(videoRef.current.volume);
       setIsMuted(videoRef.current.muted);
+      // Always update duration from video metadata if it's a valid value,
+      // but only set if our `duration` state is currently 0 (meaning API call didn't set it yet, or wasn't made)
+      // This acts as a fallback for transcodable or primary source for directly playable.
+      if (videoRef.current.duration && !isNaN(videoRef.current.duration) && videoRef.current.duration > 0 && duration === 0) {
+        console.log(`[${new Date().toISOString()}] Set duration from video metadata: ${videoRef.current.duration} seconds`);
+        setDuration(videoRef.current.duration);
+      }
     }
-  }, []);
+  }, [duration]); // Add duration as a dependency to ensure we only set it if it's 0
 
   const handleVolumeChange = useCallback(() => {
     if (videoRef.current) {
@@ -137,11 +181,10 @@ export default function VideoPlayer({
     setIsPlaying(false);
     setCurrentTime(0);
     if (videoRef.current) {
-        videoRef.current.currentTime = 0;
+      videoRef.current.currentTime = 0;
     }
   }, []);
 
-  // --- Buffered Progress Handler ---
   const handleProgress = useCallback(() => {
     if (videoRef.current && videoRef.current.buffered.length > 0) {
       const lastBufferedTime = videoRef.current.buffered.end(videoRef.current.buffered.length - 1);
@@ -149,7 +192,6 @@ export default function VideoPlayer({
     }
   }, []);
 
-  // --- Seek Handler (used by drag and keyboard) ---
   const handleSeek = useCallback((e: MouseEvent | React.MouseEvent<HTMLDivElement> | React.TouchEvent<HTMLDivElement>) => {
     if (progressBarRef.current && videoRef.current && duration > 0) {
       const progressBar = progressBarRef.current;
@@ -171,18 +213,15 @@ export default function VideoPlayer({
     }
   }, [duration]);
 
-  // --- Draggable Progress Bar Handlers ---
   const handleMouseDownProgressBar = useCallback((e: React.MouseEvent<HTMLDivElement> | React.TouchEvent<HTMLDivElement>) => {
     const isLeftClick = 'button' in e ? e.button === 0 : true;
-
-    if (isLeftClick && progressBarRef.current && videoRef.current && duration > 0) { 
+    if (isLeftClick && progressBarRef.current && videoRef.current && duration > 0) {
       isDraggingRef.current = true;
-      videoRef.current.pause(); 
-      handleSeek(e); 
+      videoRef.current.pause();
+      handleSeek(e);
     }
-  }, [duration, handleSeek]); 
+  }, [duration, handleSeek]);
 
-  // --- Volume Controls ---
   const handleVolumeSliderChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     if (videoRef.current) {
       const newVolume = parseFloat(e.target.value);
@@ -199,7 +238,6 @@ export default function VideoPlayer({
     }
   }, []);
 
-  // --- Fullscreen Toggle ---
   const handleFullScreenToggle = useCallback(() => {
     if (playerWrapperRef.current) {
       if (!document.fullscreenElement) {
@@ -212,41 +250,34 @@ export default function VideoPlayer({
     }
   }, []);
 
-  // --- Controls Visibility (Mouse movement) ---
   const handleMouseMove = useCallback(() => {
     setShowControls(true);
     if (controlsTimeoutRef.current) {
       clearTimeout(controlsTimeoutRef.current);
     }
     controlsTimeoutRef.current = setTimeout(() => {
-      // Only hide controls if video is currently playing and not paused
       if (videoRef.current && !videoRef.current.paused) {
         setShowControls(false);
       }
-    }, 3000); // Hide controls after 3 seconds of inactivity
-  }, []); 
+    }, 3000);
+  }, []);
 
   const handleMouseLeave = useCallback(() => {
     if (controlsTimeoutRef.current) {
       clearTimeout(controlsTimeoutRef.current);
     }
-    // Hide controls immediately on mouse leave if video is playing
     if (videoRef.current && !videoRef.current.paused) {
       setShowControls(false);
     }
-  }, []); 
+  }, []);
 
-  // --- Keyboard Controls ---
   const handleKeyDown = useCallback((event: KeyboardEvent) => {
     if (!videoRef.current) return;
-
-    // Ensure controls are visible on keyboard interaction
     setShowControls(true);
     if (controlsTimeoutRef.current) {
-        clearTimeout(controlsTimeoutRef.current);
-        controlsTimeoutRef.current = null; // Clear existing timeout
+      clearTimeout(controlsTimeoutRef.current);
+      controlsTimeoutRef.current = null;
     }
-
     switch (event.code) {
       case 'Space':
         event.preventDefault();
@@ -274,16 +305,12 @@ export default function VideoPlayer({
         event.preventDefault();
         handleFullScreenToggle();
         break;
-      default:
-        break;
     }
   }, [handlePlayPause, handleFullScreenToggle]);
 
-  // --- Double Tap for Fullscreen (Touch Events) ---
   const handleTouchStart = useCallback((event: React.TouchEvent<HTMLDivElement>) => {
     const now = new Date().getTime();
     const DBL_TAP_THRESHOLD = 300;
-
     if (lastTapTimeRef.current && (now - lastTapTimeRef.current) < DBL_TAP_THRESHOLD) {
       if (tapTimeoutRef.current) {
         clearTimeout(tapTimeoutRef.current);
@@ -298,39 +325,41 @@ export default function VideoPlayer({
         tapTimeoutRef.current = null;
       }, DBL_TAP_THRESHOLD);
     }
-    // Show controls on any touch interaction
-    setShowControls(true); // Ensure controls are visible on touch
-    if (controlsTimeoutRef.current) { // Reset controls auto-hide timeout
-        clearTimeout(controlsTimeoutRef.current);
-        controlsTimeoutRef.current = null;
+    setShowControls(true);
+    if (controlsTimeoutRef.current) {
+      clearTimeout(controlsTimeoutRef.current);
+      controlsTimeoutRef.current = null;
     }
     controlsTimeoutRef.current = setTimeout(() => {
-        if (videoRef.current && !videoRef.current.paused) {
-            setShowControls(false);
-        }
+      if (videoRef.current && !videoRef.current.paused) {
+        setShowControls(false);
+      }
     }, 3000);
   }, [handleFullScreenToggle]);
 
-  // --- UseEffect for Event Listeners ---
+  // Event listeners
   useEffect(() => {
     const videoElement = videoRef.current;
-    const playerWrapperElement = playerWrapperRef.current; 
+    const playerWrapperElement = playerWrapperRef.current;
 
     const onPlay = () => setIsPlaying(true);
     const onPause = () => setIsPlaying(false);
 
     const handleWindowMouseMove = (e: MouseEvent) => {
-        if (isDraggingRef.current) {
-            handleSeek(e);
-        }
+      if (isDraggingRef.current) {
+        handleSeek(e);
+      }
     };
 
     const handleWindowMouseUp = () => {
-        if (isDraggingRef.current) {
-            isDraggingRef.current = false;
+      if (isDraggingRef.current) {
+        isDraggingRef.current = false;
+        // If it was paused for seeking, play it back if it was playing before
+        if (videoRef.current && !videoRef.current.paused) { // Check if it was playing before drag
+          videoRef.current.play().catch(error => console.error("Error resuming play after seek:", error));
         }
+      }
     };
-
 
     if (videoElement && playerWrapperElement) {
       videoElement.addEventListener('play', onPlay);
@@ -346,21 +375,21 @@ export default function VideoPlayer({
       };
       document.addEventListener('fullscreenchange', handleFullscreenChange);
 
-      // Attach mouse movement listeners to the player wrapper
       playerWrapperElement.addEventListener('mousemove', handleMouseMove);
       playerWrapperElement.addEventListener('mouseleave', handleMouseLeave);
 
       window.addEventListener('keydown', handleKeyDown);
+      // Listen to mousemove and mouseup on window to handle dragging outside player
       window.addEventListener('mousemove', handleWindowMouseMove);
       window.addEventListener('mouseup', handleWindowMouseUp);
 
       videoElement.play().catch(error => {
         console.warn("Autoplay was prevented:", error);
-        setIsPlaying(false); 
+        setIsPlaying(false);
       });
 
       return () => {
-        videoElement.removeEventListener('play', onPlay); 
+        videoElement.removeEventListener('play', onPlay);
         videoElement.removeEventListener('pause', onPause);
         videoElement.removeEventListener('timeupdate', handleTimeUpdate);
         videoElement.removeEventListener('loadedmetadata', handleLoadedMetadata);
@@ -369,99 +398,84 @@ export default function VideoPlayer({
         videoElement.removeEventListener('progress', handleProgress);
 
         document.removeEventListener('fullscreenchange', handleFullscreenChange);
-        
         playerWrapperElement.removeEventListener('mousemove', handleMouseMove);
         playerWrapperElement.removeEventListener('mouseleave', handleMouseLeave);
 
-        window.removeEventListener('keydown', handleKeyDown); 
+        window.removeEventListener('keydown', handleKeyDown);
         window.removeEventListener('mousemove', handleWindowMouseMove);
         window.removeEventListener('mouseup', handleWindowMouseUp);
-        
-        if (controlsTimeoutRef.current) { 
-            clearTimeout(controlsTimeoutRef.current);
+
+        if (controlsTimeoutRef.current) {
+          clearTimeout(controlsTimeoutRef.current);
         }
-        if (tapTimeoutRef.current) { 
-            clearTimeout(tapTimeoutRef.current);
+        if (tapTimeoutRef.current) {
+          clearTimeout(tapTimeoutRef.current);
         }
       };
     }
-  }, [
-    handleTimeUpdate, handleLoadedMetadata, handleVolumeChange, handleEnded, 
-    handleProgress, handleKeyDown, handleSeek, // Existing dependencies
-    handleMouseMove, handleMouseLeave // Dependencies for auto-hide
-  ]);
+  }, [handleTimeUpdate, handleLoadedMetadata, handleVolumeChange, handleEnded, handleProgress, handleKeyDown, handleSeek, handleMouseMove, handleMouseLeave]);
 
-  // Effect for automatic subtitle selection on component mount or allTorrentFiles change
-  // This now only runs if the user hasn't explicitly disabled subtitles
+  // Automatic subtitle selection
   useEffect(() => {
     if (srtSubtitleFiles.length > 0 && selectedSubtitleFileIndex === null && !hasUserExplicitlyDisabledSubtitles) {
-      // Automatically select the first SRT file found if none is selected yet
       setSelectedSubtitleFileIndex(srtSubtitleFiles[0].originalIndex);
     }
-  }, [srtSubtitleFiles, selectedSubtitleFileIndex, hasUserExplicitlyDisabledSubtitles]); // Add new state to dependencies
+  }, [srtSubtitleFiles, selectedSubtitleFileIndex, hasUserExplicitlyDisabledSubtitles]);
 
-  // Update video source when streamURL changes (due to transcode toggle or file change)
+  // Update video source
   useEffect(() => {
     if (videoRef.current) {
       videoRef.current.src = streamURL;
-      videoRef.current.load(); // Load the new source
+      videoRef.current.load();
       videoRef.current.play().catch(error => {
         console.warn("Autoplay after source change was prevented:", error);
         setIsPlaying(false);
       });
+      // Reset duration when streamURL changes to ensure duration is re-evaluated
+      setDuration(0); 
     }
   }, [streamURL]);
 
-
-  // --- Subtitle Management Effect (for native tracks) ---
+  // Subtitle track management
   useEffect(() => {
     const videoElement = videoRef.current;
     if (!videoElement) return;
 
     const setTrackModes = () => {
-      // Ensure textTracks are available
       if (videoElement.textTracks.length === 0) {
         return;
       }
 
-      // Disable all tracks first
       for (let i = 0; i < videoElement.textTracks.length; i++) {
         videoElement.textTracks[i].mode = 'disabled';
       }
 
-      // If a subtitle is selected, enable it
       if (selectedSubtitleFileIndex !== null) {
         const selectedTrack = Array.from(videoElement.textTracks).find(
           track => track.label === (srtSubtitleFiles.find(f => f.originalIndex === selectedSubtitleFileIndex)?.name || 'Subtitle')
         );
         if (selectedTrack) {
           selectedTrack.mode = 'showing';
-          // Log only if this specific track wasn't logged as showing before
           if (loggedShowingSubtitleRef.current !== selectedSubtitleFileIndex) {
             console.log(`Subtitle track set to showing: ${selectedTrack.label}`);
             loggedShowingSubtitleRef.current = selectedSubtitleFileIndex;
           }
         } else {
           console.warn(`Selected subtitle track (index: ${selectedSubtitleFileIndex}) not found in video element's textTracks.`);
-          loggedShowingSubtitleRef.current = null; // Reset log ref if not found
+          loggedShowingSubtitleRef.current = null;
         }
       } else {
-        // If selectedSubtitleFileIndex is null (disable subtitles)
-        // Log only if a track was previously showing or if it's the first time disabling
         if (loggedShowingSubtitleRef.current !== null) {
           console.log("All subtitle tracks disabled.");
-          loggedShowingSubtitleRef.current = null; // Reset log ref
+          loggedShowingSubtitleRef.current = null;
         }
       }
     };
 
-    // Attach listener to loadeddata or canplay to ensure tracks are available
-    // and call setTrackModes immediately if video is already loaded
     videoElement.addEventListener('loadeddata', setTrackModes);
-    videoElement.addEventListener('canplay', setTrackModes); // Fallback
+    videoElement.addEventListener('canplay', setTrackModes);
 
-    // Initial call in case tracks are already loaded when component mounts
-    if (videoElement.readyState >= 2) { // HTMLMediaElement.HAVE_CURRENT_DATA
+    if (videoElement.readyState >= 2) {
       setTrackModes();
     }
 
@@ -469,77 +483,64 @@ export default function VideoPlayer({
       videoElement.removeEventListener('loadeddata', setTrackModes);
       videoElement.removeEventListener('canplay', setTrackModes);
     };
-  }, [selectedSubtitleFileIndex, srtSubtitleFiles]); // Re-run when selected subtitle changes or file list changes
+  }, [selectedSubtitleFileIndex, srtSubtitleFiles]);
 
-
-  // --- Helper for Time Formatting ---
+  // Helper for time formatting
   const formatTime = (timeInSeconds: number): string => {
-    if (isNaN(timeInSeconds) || timeInSeconds < 0) return '00:00'; 
+    if (isNaN(timeInSeconds) || timeInSeconds < 0) return '00:00';
     const minutes = Math.floor(timeInSeconds / 60);
     const seconds = Math.floor(timeInSeconds % 60);
     return `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
   };
 
-  // --- Dynamic Subtitle Styling (for native ::cue) ---
-  // This CSS will now be less effective for vertical positioning if VTT has 'line' property
+  // Subtitle styling
   const subtitleStyle = `
     video::cue {
-      font-size: ${subtitleFontSize}vmin; /* Use vmin for responsive sizing */
+      font-size: ${subtitleFontSize}vmin;
       color: white;
       background-color: rgba(0, 0, 0, 0.7);
       padding: 0.2em 0.5em;
       border-radius: 0.2em;
       line-height: 1.2;
-      /* The 'bottom' property here might be overridden by 'line' in VTT */
-      /* Keeping it for fallback or if VTT doesn't specify line */
-      bottom: ${subtitleVerticalPosition}% !important; /* Re-added !important */
-      left: 50%; /* Center horizontally */
-      transform: translateX(-50%); /* Adjust for horizontal centering */
-      text-align: center; 
-      white-space: pre-wrap; /* Preserve whitespace and allow wrapping */
+      bottom: ${subtitleVerticalPosition}% !important;
+      left: 50%;
+      transform: translateX(-50%);
+      text-align: center;
+      white-space: pre-wrap;
     }
   `;
 
-
   return (
     <div
-      ref={playerWrapperRef} 
+      ref={playerWrapperRef}
       className="relative w-full h-full bg-black flex items-center justify-center rounded-lg overflow-hidden group"
       onDoubleClick={handleFullScreenToggle}
       onTouchStart={handleTouchStart}
     >
-      {/* Inject dynamic subtitle styles */}
       <style>{subtitleStyle}</style>
-
       <video
         ref={videoRef}
         className="w-full h-full object-contain"
-        autoPlay 
+        autoPlay
         aria-label={`Video player for ${fileName}`}
-        onClick={handlePlayPause} // Re-added onClick for video element
+        onClick={handlePlayPause}
       >
-        <source src={streamURL} type="video/mp4" /> 
+        <source src={streamURL} type="video/mp4" /> {/* Always serve as MP4, either direct or transcoded */}
         Your browser does not support the video tag.
-
-        {/* Captions/Subtitles Tracks (Re-added) */}
         {videoPlayerCaptions.map((caption) => (
           <track
-            key={caption.src} // Use src as key, it's unique per subtitle file
+            key={caption.src}
             src={caption.src}
             kind="subtitles"
             srcLang={caption.srclang}
             label={caption.label}
-            // Do NOT set default here. We manage mode via JS in useEffect.
           />
         ))}
       </video>
-
-      {/* Custom Controls Overlay */}
       <div
         className={`absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent p-4 flex items-center justify-between space-x-4
-                    transition-opacity duration-300 ${showControls ? 'opacity-100' : 'opacity-0 pointer-events-none'} z-10`} 
+                    transition-opacity duration-300 ${showControls ? 'opacity-100' : 'opacity-0 pointer-events-none'} z-10`}
       >
-        {/* Play/Pause Button */}
         <button
           onClick={handlePlayPause}
           className="text-white text-2xl p-2 rounded-full hover:bg-gray-700 transition-colors"
@@ -555,38 +556,27 @@ export default function VideoPlayer({
             </svg>
           )}
         </button>
-
-        {/* Current Time */}
         <span className="text-white text-sm font-mono">{formatTime(currentTime)}</span>
-
-        {/* Progress Bar */}
         <div
           ref={progressBarRef}
-          className="flex-grow h-2 bg-gray-600 rounded-full cursor-pointer relative overflow-hidden" 
-          onMouseDown={handleMouseDownProgressBar} 
-          onTouchStart={handleMouseDownProgressBar} 
+          className="flex-grow h-2 bg-gray-600 rounded-full cursor-pointer relative overflow-hidden"
+          onMouseDown={handleMouseDownProgressBar}
+          onTouchStart={handleMouseDownProgressBar}
         >
-          {/* Buffered progress */}
           <div
             className="absolute top-0 left-0 h-full bg-gray-500 rounded-full"
             style={{ width: `${(buffered / duration) * 100}%` }}
           ></div>
-          {/* Played progress */}
           <div
-            className="absolute top-0 left-0 h-full bg-blue-500 rounded-full" 
+            className="absolute top-0 left-0 h-full bg-blue-500 rounded-full"
             style={{ width: `${(currentTime / duration) * 100}%` }}
           ></div>
-          {/* Playhead */}
           <div
             className="absolute top-1/2 -translate-y-1/2 h-4 w-4 bg-blue-500 rounded-full -ml-2 z-10"
             style={{ left: `${(currentTime / duration) * 100}%` }}
           ></div>
         </div>
-
-        {/* Duration */}
         <span className="text-white text-sm font-mono">{formatTime(duration)}</span>
-
-        {/* Volume Controls */}
         <div className="flex items-center space-x-2">
           <button
             onClick={handleMuteToggle}
@@ -614,26 +604,21 @@ export default function VideoPlayer({
             aria-label="Volume slider"
           />
         </div>
-
-        {/* Subtitle Selector & Settings Dropdown */}
         <div className="relative">
           <button
             onClick={() => {
               setShowSubtitleDropdown(!showSubtitleDropdown);
-              // Reset to selector panel when opening dropdown
               if (!showSubtitleDropdown) setCurrentSubtitlePanel('selector');
-            }} 
+            }}
             className="text-white text-xl p-2 rounded-full hover:bg-gray-700 transition-colors"
             aria-label="Subtitles"
           >
-            {/* Subtitle icon (e.g., a speech bubble or 'CC') */}
             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6">
               <path strokeLinecap="round" strokeLinejoin="round" d="M2.25 12.75V12A2.25 2.25 0 0 1 4.5 9.75h15A2.25 2.25 0 0 1 21.75 12v.75m-4.5-7.5l-2.25 2.25m0 0l-2.25-2.25M12 18.75l-2.25 2.25m0 0l-2.25-2.25" />
             </svg>
           </button>
           {showSubtitleDropdown && (
             <div className="absolute bottom-full mb-2 right-0 bg-gray-900/90 rounded-lg shadow-lg p-2 w-48 max-h-64 overflow-y-auto z-20">
-              {/* Tabs/Buttons to switch between panels */}
               <div className="flex justify-around mb-2 border-b border-gray-700 pb-2">
                 <button
                   onClick={() => setCurrentSubtitlePanel('selector')}
@@ -648,7 +633,6 @@ export default function VideoPlayer({
                   Settings
                 </button>
               </div>
-
               {currentSubtitlePanel === 'selector' && (
                 <>
                   <h4 className="text-white text-sm font-semibold mb-2">Subtitles</h4>
@@ -659,8 +643,8 @@ export default function VideoPlayer({
                           key={file.originalIndex}
                           onClick={() => {
                             setSelectedSubtitleFileIndex(file.originalIndex);
-                            setShowSubtitleDropdown(false); // Close dropdown after selection
-                            setHasUserExplicitlyDisabledSubtitles(false); // User selected a subtitle
+                            setShowSubtitleDropdown(false);
+                            setHasUserExplicitlyDisabledSubtitles(false);
                           }}
                           className={`w-full text-left py-1.5 px-2 text-sm rounded-md transition-colors duration-200
                             ${file.originalIndex === selectedSubtitleFileIndex
@@ -671,12 +655,11 @@ export default function VideoPlayer({
                           {file.name}
                         </button>
                       ))}
-                      {/* Option to disable subtitles */}
                       <button
                         onClick={() => {
-                          setSelectedSubtitleFileIndex(null); // Disable subtitles
-                          setShowSubtitleDropdown(false); // Close dropdown
-                          setHasUserExplicitlyDisabledSubtitles(true); // User explicitly disabled
+                          setSelectedSubtitleFileIndex(null);
+                          setShowSubtitleDropdown(false);
+                          setHasUserExplicitlyDisabledSubtitles(true);
                         }}
                         className={`w-full text-left py-1.5 px-2 text-sm rounded-md transition-colors duration-200 mt-1
                           ${selectedSubtitleFileIndex === null
@@ -692,7 +675,6 @@ export default function VideoPlayer({
                   )}
                 </>
               )}
-
               {currentSubtitlePanel === 'settings' && (
                 <>
                   <h4 className="text-white text-sm font-semibold mb-2">Subtitle Settings</h4>
@@ -729,8 +711,6 @@ export default function VideoPlayer({
             </div>
           )}
         </div>
-
-        {/* Fullscreen Button */}
         <button
           onClick={handleFullScreenToggle}
           className="text-white text-2xl p-2 rounded-full hover:bg-gray-700 transition-colors"
@@ -747,14 +727,12 @@ export default function VideoPlayer({
           )}
         </button>
       </div>
-
-      {/* Central Play/Pause icon (only visible when paused) */}
       <div
         className={`absolute inset-0 flex items-center justify-center transition-opacity duration-300
                     ${isPlaying ? 'opacity-0 pointer-events-none' : 'opacity-100'} z-0`}
       >
         <button
-          onClick={handlePlayPause} 
+          onClick={handlePlayPause}
           className="text-white text-6xl p-4 rounded-full bg-black/50 hover:bg-black/70 transition-colors"
           aria-label={isPlaying ? 'Pause' : 'Play'}
         >
@@ -769,7 +747,6 @@ export default function VideoPlayer({
           )}
         </button>
       </div>
-
     </div>
   );
 }

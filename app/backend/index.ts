@@ -13,6 +13,9 @@ import { handleTranscodeRequest } from './api/routes/transcode' // Corrected imp
 
 import { handleDurationRequest } from './api/routes/duration';
 
+import {handleHLSRequest} from './api/routes/hls';
+
+
 // Define the port the server will listen on
 const PORT = process.env.PORT || 3001; // Use environment variable or default to 3001
 
@@ -62,11 +65,14 @@ const server = Bun.serve({
             response = await handleCaptionsRequest(req);
         }
         // Route for MP4 transcoding
-        else if (path.startsWith('/api/transcode')){ // Corrected path to match transcode-mp4.ts
+        else if (path.startsWith('/api/transcode')){ 
             response = await handleTranscodeRequest(req);
         }
         else if (path.startsWith('/api/duration')){
             response = await handleDurationRequest(req);
+        }
+        else if (path.startsWith('/api/hls')){
+            response = await handleHLSRequest(req);
         }
         else if (path === '/') {
             response = new Response("The home page works lol", { status: 200 });

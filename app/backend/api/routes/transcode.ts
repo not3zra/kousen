@@ -1,23 +1,43 @@
 // src/api/routes/transcode.ts
 
-import { getTorrentFile, getTorrentInfo } from '../../torrentHandler'; // Use your existing torrent handler
-import { spawn } from 'child_process'; // For Node.js/Bun child processes
-import { Readable } from 'stream'; // Node.js Readable stream type
+import { getTorrentFile, getTorrentInfo } from '../../torrentHandler';
+import { getAccurateVideoDuration } from './duration';
+import { spawn } from 'child_process';
+import { Readable } from 'stream';
+import { formatDuration } from './duration'
 
-// Define the base path for the transcode route
 const TRANSCODE_BASE_PATH = '/api/transcode';
 
-// Utility for timestamped logging
+// Cache for file duration metadata
+const durationCache = new Map<string, number>();
+
 const log = (message: string) => {
     console.log(`[${new Date().toISOString()}] ${message}`);
 };
 
 /**
- * Handles incoming requests for /api/transcode/:infoHash/:fileIndex.
- * Transcodes a torrent file to MP4 on-the-fly and streams it using optimized FFmpeg settings.
- * Supports seeking via a 'seek' query parameter.
- * @param req The incoming Request object.
- * @returns A Promise resolving to a Response object.
+ * Estimates the byte position for a given time offset in a video file
+ * This is a rough approximation - actual seeking will be handled by FFmpeg
+ */
+function estimateBytePosition(fileSize: number, duration: number, seekTime: number): number {
+    if (duration <= 0 || seekTime <= 0) return 0;
+    
+    // Simple linear estimation (not perfect for VBR content, but good starting point)
+    // For better accuracy, you could implement more sophisticated bitrate analysis
+    const ratio = Math.min(seekTime / duration, 1.0);
+    const estimatedPosition = Math.floor(fileSize * ratio);
+    
+    // Start a bit earlier to ensure we don't miss keyframes
+    // This "safety margin" helps with seeking accuracy
+    const safetyMarginBytes = Math.min(fileSize * 0.01, 1024 * 1024); // 1% or 1MB, whichever is smaller
+    
+    return Math.max(0, estimatedPosition - safetyMarginBytes);
+}
+
+
+
+/**
+ * transcode handler
  */
 export async function handleTranscodeRequest(req: Request): Promise<Response> {
     const url = new URL(req.url);
@@ -25,141 +45,129 @@ export async function handleTranscodeRequest(req: Request): Promise<Response> {
 
     log(`📥 Request: ${req.method} ${url.pathname}`);
 
-    // Expected path segments: ['api', 'transcode', ':infoHash', ':fileIndex']
     if (pathSegments.length === 4 && pathSegments[0] === 'api' && pathSegments[1] === 'transcode') {
         const infoHash = pathSegments[2]!;
         const fileIndexString = pathSegments[3]!;
         const fileIndex = parseInt(fileIndexString, 10);
 
-        // Input Validation
         if (!/^[a-f0-9]{40}$/i.test(infoHash) || isNaN(fileIndex) || fileIndex < 0) {
-            log(`❌ Transcoding failed: Invalid parameters (infoHash: ${infoHash}, fileIndex: ${fileIndex})`);
+            log(`❌ Invalid parameters (infoHash: ${infoHash}, fileIndex: ${fileIndex})`);
             return new Response('Invalid request parameters', { status: 400 });
         }
 
-        // Get torrent info from the handler
         const torrentInfo = getTorrentInfo(infoHash);
         if (!torrentInfo || !torrentInfo.ready) {
-            log(`❌ Transcoding failed: Torrent metadata not ready for ${infoHash}`);
+            log(`❌ Torrent metadata not ready for ${infoHash}`);
             return new Response('Torrent metadata not ready', { status: 404 });
         }
 
         const fileInfo = torrentInfo.files[fileIndex];
         if (!fileInfo) {
-            log(`❌ Transcoding failed: File not found at index ${fileIndex} for ${infoHash}`);
+            log(`❌ File not found at index ${fileIndex} for ${infoHash}`);
             return new Response('File not found in torrent info', { status: 404 });
         }
 
-        log(`🎯 Attempting to transcode: ${fileInfo.name} (Size: ${Math.round(fileInfo.length / 1024 / 1024)}MB)`);
+        log(`🎯 Transcoding: ${fileInfo.name} (${Math.round(fileInfo.length / 1024 / 1024)}MB)`);
 
-        // --- Handle Seeking via Query Parameter ---
+        // Parse seeking parameters
         const seekParam = url.searchParams.get('seek');
-        let seekTime = 0; // Default to 0 seconds (start from beginning)
+        let seekTime = 0;
         if (seekParam) {
             const parsedSeekTime = parseFloat(seekParam);
             if (!isNaN(parsedSeekTime) && parsedSeekTime >= 0) {
                 seekTime = parsedSeekTime;
-                log(`➡️ Seeking to ${seekTime} seconds.`);
-            } else {
-                log(`⚠️ Invalid seek parameter: ${seekParam}. Ignoring seek.`);
+                log(`➡️ Seeking to ${seekTime} seconds`);
             }
         }
 
-        // --- Get the torrent file stream (ALWAYS FULL FILE FOR FFmpeg INPUT) ---
-        // FFmpeg will handle seeking internally using the -ss option.
-        // It's crucial that getTorrentFile provides the stream from the very beginning of the file (byte 0)
-        // for FFmpeg's -ss to work correctly, even if the user requested a seek.
-        const torrentFileStream: Readable | undefined = getTorrentFile(infoHash, fileIndex);
+        // Get duration for headers
+        const duration = await getAccurateVideoDuration(infoHash, fileIndex);
+
+        // IMPORTANT: When seeking on piped input, we cannot provide a byte range.
+        // So always get full file stream from the start.
+        const byteRange = undefined;
+
+        const torrentFileStream: Readable | undefined = getTorrentFile(infoHash, fileIndex, byteRange);
 
         if (!torrentFileStream) {
-            log(`❌ Transcoding failed: Torrent file stream unavailable for index ${fileIndex} on torrent ${infoHash}`);
-            return new Response('Torrent file stream unavailable. Initial pieces not downloaded yet.', { status: 503 });
+            log(`❌ Torrent file stream unavailable`);
+            return new Response('Torrent file stream unavailable', { status: 503 });
         }
 
-        // --- Ultra low-latency FFmpeg settings ---
+        // Build FFmpeg args
         const ffmpegArgs = [
-            // Input seeking (MUST be before -i)
-            '-ss', seekTime.toString(), // Seek to this time in the input stream
-            
-            // Input optimizations
-            '-fflags', '+genpts+nobuffer+flush_packets',     // No buffering, flush immediately
-            '-flags', 'low_delay',                           // Low delay mode
-            // CRITICAL FIX: Increased probesize and analyzeduration for better stream detection
-            '-probesize', '5M',                              // Increased probe size (e.g., 5MB)
-            '-analyzeduration', '5M',                        // Increased analysis duration (e.g., 5MB)
-            '-max_delay', '0',                               // No muxing delay
-            '-i', 'pipe:0',                                  // Input from stdin
-            
-            // Video: Re-encode with libx264 for robust seeking from arbitrary points
-            '-c:v', 'libx264',
-            '-preset', 'ultrafast',   // Encoding preset (ultrafast for speed, lower quality)
-            '-crf', '23',             // Constant Rate Factor (quality-based encoding, 0-51, lower is better quality)
-            // Corrected x264-params syntax: no spaces around '='
-            '-x264-params', 'keyint=25,min-keyint=25,no-scenecut=1,bframes=0',
-            
-            // Audio: fastest AAC encoding
-            '-c:a', 'aac',
-            '-b:a', '96k',                                   // Lower bitrate = faster encoding
-            '-ac', '2',                                      // Stereo only
-            '-ar', '44100',                                  // Standard sample rate
-            
-            // Container optimizations for streaming
-            '-movflags', '+frag_keyframe+empty_moov+default_base_moof+faststart',
-            '-frag_duration', '200000',                      // 200ms fragments
-            '-min_frag_duration', '200000',
-            '-frag_size', '32768',                           // Small fragments (32KB)
-            
-            // Output optimizations
-            '-flush_packets', '1',                           // Flush packets immediately
-            '-f', 'mp4',                                     // Output format is MP4
-            'pipe:1'                                         // Output to stdout
+            '-fflags', '+genpts+nobuffer+flush_packets+igndts',
+            '-flags', 'low_delay',
+            '-probesize', '5M',
+            '-analyzeduration', '5M',
+            '-max_delay', '0',
+
+            '-i', 'pipe:0',
         ];
 
-        log(`🚀 Spawning FFmpeg with args: ${ffmpegArgs.join(' ')}`);
+        // Apply decoding seek AFTER input
+        if (seekTime > 0) {
+            ffmpegArgs.push('-ss', seekTime.toString());
+        }
 
-        // Spawn FFmpeg process
+        ffmpegArgs.push(
+            '-c:v', 'libx264',
+            '-preset', 'superfast',
+            '-crf', '23',
+            '-x264-params', 'keyint=25:min-keyint=25:no-scenecut=1:bframes=0',
+            '-g', '25',
+
+            '-c:a', 'aac',
+            '-b:a', '96k',
+            '-ac', '2',
+            '-ar', '44100',
+
+            '-movflags', '+frag_keyframe+empty_moov+default_base_moof+faststart',
+            '-frag_duration', '1000000',
+            '-min_frag_duration', '1000000',
+
+            '-flush_packets', '1',
+            '-f', 'mp4',
+            'pipe:1'
+        );
+
+        log(`🚀 FFmpeg: ${ffmpegArgs.join(' ')}`);
+
         const ffmpegProcess = spawn('ffmpeg', ffmpegArgs, {
-            stdio: ['pipe', 'pipe', 'pipe'] // stdin, stdout, stderr
+            stdio: ['pipe', 'pipe', 'pipe']
         });
 
-        // --- FFmpeg Error and Stderr Logging ---
         let ffmpegErrorOutput = '';
         ffmpegProcess.stderr.on('data', (data) => {
             const output = data.toString();
-            ffmpegErrorOutput += output; // Accumulate all stderr output
-            // Only log errors/warnings to console to reduce spam
-            if (output.includes('error') || output.includes('Error') || output.includes('warning') || output.includes('Warning')) {
+            ffmpegErrorOutput += output;
+            if (output.toLowerCase().includes('error')) {
                 log(`❌ FFmpeg stderr: ${output.trim()}`);
             }
         });
 
         ffmpegProcess.on('error', (err: Error) => {
-            log(`❌ FFmpeg process failed to start: ${err.message}`);
-            torrentFileStream.destroy(); // Ensure input stream is closed
-            // The ReadableStream will handle error propagation to the client
+            log(`❌ FFmpeg process error: ${err.message}`);
+            torrentFileStream.destroy();
         });
 
-        // --- Pipe torrent stream to FFmpeg stdin ---
-        torrentFileStream.pipe(ffmpegProcess.stdin, { end: true }); // `end: true` closes stdin when fileStream ends
+        torrentFileStream.pipe(ffmpegProcess.stdin, { end: true });
 
-        // Handle errors on the input stream
         torrentFileStream.on('error', (err) => {
-            log(`❌ Input stream error from torrentHandler: ${err.message}`);
-            ffmpegProcess.kill('SIGKILL'); // Terminate FFmpeg if input stream fails
+            log(`❌ Input stream error: ${err.message}`);
+            ffmpegProcess.kill('SIGKILL');
         });
 
-        // --- Create a ReadableStream for the HTTP Response Body ---
-        let streamCancelled = false; // Flag to track if the client has cancelled the stream
-        let responseController: ReadableStreamDefaultController<Uint8Array> | null = null; // Store controller reference
+        let streamCancelled = false;
+        let responseController: ReadableStreamDefaultController<Uint8Array> | null = null;
 
         const outputReadableStream = new ReadableStream({
             start(controller) {
-                log('🎬 Ultra low-latency response stream started');
-                responseController = controller; // Capture controller reference
+                log('🎬 Enhanced streaming started');
+                responseController = controller;
 
-                // Pipe FFmpeg's stdout to the ReadableStream controller
                 ffmpegProcess.stdout.on('data', (chunk) => {
-                    if (streamCancelled || !responseController) return; // Check both flags and controller
+                    if (streamCancelled || !responseController) return;
                     try {
                         responseController.enqueue(new Uint8Array(chunk));
                     } catch (err) {
@@ -168,29 +176,28 @@ export async function handleTranscodeRequest(req: Request): Promise<Response> {
                             responseController.error(err);
                             ffmpegProcess.kill('SIGKILL');
                             torrentFileStream.destroy();
-                            streamCancelled = true; // Prevent further operations
-                            responseController = null; // Clear reference
+                            streamCancelled = true;
+                            responseController = null;
                         }
                     }
                 });
 
                 ffmpegProcess.stdout.on('end', () => {
-                    if (streamCancelled || !responseController) return; // Check both flags and controller
-                    log(`✅ FFmpeg stdout ended. Closing response stream.`);
+                    if (streamCancelled || !responseController) return;
+                    log(`✅ Stream completed successfully`);
                     try {
                         responseController.close();
                     } catch (err) {
                         log(`⚠️ Controller close failed: ${err}`);
                     }
-                    // FFmpeg process will close itself after stdout ends
-                    torrentFileStream.destroy(); // Ensure input stream is also destroyed
-                    streamCancelled = true; // Mark as ended
-                    responseController = null; // Clear reference
+                    torrentFileStream.destroy();
+                    streamCancelled = true;
+                    responseController = null;
                 });
 
                 ffmpegProcess.stdout.on('error', (err) => {
-                    if (streamCancelled || !responseController) return; // Check both flags and controller
-                    log(`❌ FFmpeg stdout stream error: ${err.message}`);
+                    if (streamCancelled || !responseController) return;
+                    log(`❌ FFmpeg stdout error: ${err.message}`);
                     try {
                         responseController.error(err);
                     } catch (controllerErr) {
@@ -199,85 +206,69 @@ export async function handleTranscodeRequest(req: Request): Promise<Response> {
                     ffmpegProcess.kill('SIGKILL');
                     torrentFileStream.destroy();
                     streamCancelled = true;
-                    responseController = null; // Clear reference
+                    responseController = null;
                 });
 
-                // Handle FFmpeg process errors (e.g., if it crashes)
-                ffmpegProcess.on('error', (err) => {
-                    if (streamCancelled || !responseController) return; // Check both flags and controller
-                    log(`❌ FFmpeg process error: ${err.message}`);
-                    try {
-                        responseController.error(err);
-                    } catch (controllerErr) {
-                        log(`⚠️ Controller error failed: ${controllerErr}`);
-                    }
-                    torrentFileStream.destroy();
-                    streamCancelled = true;
-                    responseController = null; // Clear reference
-                });
-
-                // Handle FFmpeg process closure (e.g., if it exits unexpectedly)
                 ffmpegProcess.on('close', (code) => {
-                    if (streamCancelled) return; // If stream was cancelled by client, no need to error again
-                    if (code !== 0) { // Non-zero exit code indicates an error
-                        const errorMessage = `FFmpeg exited with code ${code}. Full stderr:\n${ffmpegErrorOutput}`;
+                    if (streamCancelled) return;
+                    if (code !== 0) {
+                        const errorMessage = `FFmpeg exited with code ${code}. stderr:\n${ffmpegErrorOutput}`;
                         log(`❌ ${errorMessage}`);
-                        if (responseController) { // Only try to error if controller is still available
+                        if (responseController) {
                             try {
                                 responseController.error(new Error(errorMessage));
                             } catch (controllerErr) {
-                                log(`⚠️ Controller error failed on close: ${controllerErr}`);
+                                log(`⚠️ Controller error on close failed: ${controllerErr}`);
                             }
                         }
                     }
-                    // Always attempt to close the controller if it's still available
                     if (responseController) {
                         try {
-                            responseController.close(); // Attempt to close, caught if already closed
+                            responseController.close();
                         } catch (err) {
-                            log(`⚠️ Controller close failed on process close: ${err}`);
+                            log(`⚠️ Controller close on process close failed: ${err}`);
                         }
                     }
                     torrentFileStream.destroy();
                     streamCancelled = true;
-                    responseController = null; // Clear reference
+                    responseController = null;
                 });
             },
 
             cancel(reason) {
-                log(`🚫 Response stream cancelled by client: ${reason}`);
-                streamCancelled = true; // Mark as cancelled
-                ffmpegProcess.kill('SIGKILL'); // Immediate kill for fastest cleanup
-                torrentFileStream.destroy(); // Ensure input stream is also destroyed
-                responseController = null; // Clear reference on cancel
+                log(`🚫 Stream cancelled: ${reason}`);
+                streamCancelled = true;
+                ffmpegProcess.kill('SIGKILL');
+                torrentFileStream.destroy();
+                responseController = null;
             }
         });
 
-        // --- Set Response Headers ---
         const responseHeaders = new Headers({
             'Content-Type': 'video/mp4',
-            'Cache-Control': 'no-cache, no-store, must-revalidate', // Prevent caching
-            'X-Content-Type-Options': 'nosniff', // Security header
-            'Connection': 'keep-alive', // Keep connection alive for streaming
-            'Accept-Ranges': 'bytes', // Indicate support for Range requests (even if we respond 200 OK)
-            'Access-Control-Allow-Origin': '*', // CORS
-            'Access-Control-Allow-Methods': 'GET, HEAD',
+            'Cache-Control': 'no-cache, no-store, must-revalidate',
+            'X-Content-Type-Options': 'nosniff',
+            'Connection': 'keep-alive',
+            'Accept-Ranges': 'bytes',
+            'Access-Control-Allow-Origin': '*',
+            'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
             'Access-Control-Allow-Headers': 'Content-Type, Range',
-            'Transfer-Encoding': 'chunked', // Always use chunked for transcoded output
+            'Transfer-Encoding': 'chunked',
+            'X-Seek-Support': 'true',
+            'X-Fragment-Duration': '1.0'
         });
 
-        // For transcoded streams, we typically return 200 OK with chunked encoding
-        // and let the client handle seeking within the fragmented MP4 stream.
-        // The 'Range' header from the client is used to inform FFmpeg's input seeking.
-        // We do NOT return 206 Partial Content for transcoded streams unless we can
-        // precisely calculate the Content-Length of the *transcoded* segment, which is complex.
+        if (duration !== null) {
+            responseHeaders.set('X-Video-Duration', duration.toString());
+            responseHeaders.set('X-Video-Duration-Formatted', formatDuration(duration));
+        }
+
         return new Response(outputReadableStream, {
-            status: 200, // Always 200 OK for on-the-fly transcoded streams
+            status: 200,
             headers: responseHeaders,
         });
-
     }
 
-    log(`❌ Transcoding failed: Path did not match expected format: ${url.pathname}`);
+    log(`❌ Path not found: ${url.pathname}`);
     return new Response('Not Found', { status: 404 });
 }

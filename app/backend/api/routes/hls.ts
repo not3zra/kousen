@@ -1,0 +1,493 @@
+import fs, { createReadStream, existsSync } from "fs";
+import path from "path";
+import { getTorrentFile } from "../../torrentHandler";
+
+const activeStreams = new Map<string, Promise<void>>();
+const runningFFmpegProcesses = new Map<string, ReturnType<typeof Bun.spawn>>();
+
+const HLS_CONFIG = {
+  segmentDuration: 4,
+  targetLatency: 6,
+  maxSegments: 0,
+  videoCodec: "libx264",
+  videoPreset: "veryfast",
+  videoCRF: 23,
+  audioCodec: "aac",
+  audioBitrate: "128k",
+  audioChannels: 2,
+  audioSampleRate: 48000,
+  videoFilters: "scale=-2:720:flags=lanczos",
+};
+
+interface SubtitleTrack {
+  index: number;
+  language?: string;
+  title?: string;
+  codec: string;
+  fileName: string;
+  url: string;
+}
+
+function waitForFile(filePath: string, timeoutMs = 60000): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const start = Date.now();
+    const checkInterval = 500;
+    
+    const interval = setInterval(() => {
+      if (existsSync(filePath)) {
+        if (filePath.endsWith('.m3u8')) {
+          try {
+            const stats = fs.statSync(filePath);
+            const content = fs.readFileSync(filePath, 'utf8');
+            if (stats.size > 0 && (content.includes('.ts') || content.includes('#EXT-X-ENDLIST'))) {
+              clearInterval(interval);
+              resolve();
+            }
+          } catch (e) {
+            // File not ready yet
+          }
+        } else {
+          clearInterval(interval);
+          resolve();
+        }
+      } else if (Date.now() - start > timeoutMs) {
+        clearInterval(interval);
+        reject(new Error(`Timeout waiting for file: ${filePath}`));
+      }
+    }, checkInterval);
+  });
+}
+
+async function getFileInfo(infoHash: string, fileIndex: number) {
+  const fileStream = getTorrentFile(infoHash, fileIndex);
+  if (!fileStream) {
+    throw new Error("File stream not available");
+  }
+
+  return new Promise<any>((resolve, reject) => {
+    const ffprobe = Bun.spawn({
+      cmd: [
+        "ffprobe",
+        "-v", "quiet",
+        "-print_format", "json",
+        "-show_streams",
+        "-show_format",
+        "-i", "pipe:0"
+      ],
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+
+    let output = "";
+    let errorOutput = "";
+
+    (async () => {
+      const decoder = new TextDecoder();
+      for await (const chunk of ffprobe.stdout) {
+        output += decoder.decode(chunk);
+      }
+    })();
+
+    (async () => {
+      const decoder = new TextDecoder();
+      for await (const chunk of ffprobe.stderr) {
+        errorOutput += decoder.decode(chunk);
+      }
+    })();
+
+    let bytesRead = 0;
+    const maxBytes = 50 * 1024 * 1024; // 50MB should be enough for analysis
+
+    fileStream.on("data", (chunk) => {
+      if (bytesRead < maxBytes) {
+        const remainingBytes = maxBytes - bytesRead;
+        const chunkToWrite = chunk.length > remainingBytes ? chunk.slice(0, remainingBytes) : chunk;
+        ffprobe.stdin.write(chunkToWrite);
+        bytesRead += chunkToWrite.length;
+        
+        if (bytesRead >= maxBytes) {
+          ffprobe.stdin.end();
+        }
+      }
+    });
+
+    fileStream.on("end", () => {
+      if (bytesRead < maxBytes) {
+        ffprobe.stdin.end();
+      }
+    });
+
+    fileStream.on("error", reject);
+
+    ffprobe.exited.then(({ code }) => {
+      if (code === 0 && output) {
+        try {
+          const data = JSON.parse(output);
+          resolve(data);
+        } catch (e) {
+          reject(new Error(`Failed to parse ffprobe output: ${e}`));
+        }
+      } else {
+        reject(new Error(`ffprobe failed with code ${code}: ${errorOutput}`));
+      }
+    });
+  });
+}
+
+async function createMasterPlaylist(outputDir: string, subtitleTracks: SubtitleTrack[]) {
+  const masterPlaylistPath = path.join(outputDir, "master.m3u8");
+  
+  let masterContent = `#EXTM3U
+#EXT-X-VERSION:6
+#EXT-X-STREAM-INF:BANDWIDTH=2500000,RESOLUTION=1280x720,CODECS="avc1.64001f,mp4a.40.2"
+index.m3u8
+`;
+
+  // Add subtitle tracks to master playlist
+  for (const track of subtitleTracks) {
+    masterContent += `#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="${track.title}",DEFAULT=${track.index === 0 ? 'YES' : 'NO'},AUTOSELECT=${track.index === 0 ? 'YES' : 'NO'},FORCED=NO,LANGUAGE="${track.language}",URI="${track.fileName}"
+`;
+  }
+
+  // Update the stream info to reference subtitles
+  if (subtitleTracks.length > 0) {
+    masterContent = masterContent.replace(
+      '#EXT-X-STREAM-INF:BANDWIDTH=2500000,RESOLUTION=1280x720,CODECS="avc1.64001f,mp4a.40.2"',
+      '#EXT-X-STREAM-INF:BANDWIDTH=2500000,RESOLUTION=1280x720,CODECS="avc1.64001f,mp4a.40.2",SUBTITLES="subs"'
+    );
+  }
+
+  await fs.promises.writeFile(masterPlaylistPath, masterContent);
+  console.log(`[createMasterPlaylist] Created master playlist with ${subtitleTracks.length} subtitle tracks`);
+}
+
+export async function handleHLSRequest(request: Request): Promise<Response> {
+  try {
+    const url = new URL(request.url);
+    const [, , , infoHash, fileIndex, fileName] = url.pathname.split("/");
+
+    if (!infoHash || !fileIndex) {
+      return new Response("Missing infoHash or fileIndex", { status: 400 });
+    }
+
+    const basePath = path.join("C:/tmp/hls", infoHash, fileIndex);
+
+    // Handle file requests (segments, playlists, and subtitles)
+    if (fileName) {
+      const filePath = path.join(basePath, fileName);
+
+      if (existsSync(filePath)) {
+        // Check if subtitle files have content
+        if (fileName.endsWith('.vtt') || fileName.endsWith('.srt')) {
+          const stats = await fs.promises.stat(filePath);
+          if (stats.size === 0) {
+            return new Response("Subtitle file not ready", { status: 404 });
+          }
+        }
+
+        const fileStream = createReadStream(filePath);
+        const webStream = new ReadableStream({
+          start(controller) {
+            fileStream.on("data", (chunk) => controller.enqueue(chunk));
+            fileStream.on("end", () => controller.close());
+            fileStream.on("error", (err) => controller.error(err));
+          },
+        });
+
+        const contentType = getContentType(fileName);
+        const headers: Record<string, string> = {
+          "Content-Type": contentType,
+          "Cache-Control": fileName.endsWith(".m3u8") 
+            ? "no-cache, no-store, must-revalidate" 
+            : fileName.endsWith(".vtt") || fileName.endsWith(".srt")
+            ? "public, max-age=3600"
+            : "public, max-age=86400",
+          "Access-Control-Allow-Origin": "*",
+          "Access-Control-Allow-Headers": "Content-Type",
+        };
+
+        return new Response(webStream, { headers });
+      } else {
+        return new Response("File not found or not ready", { status: 404 });
+      }
+    }
+
+    // Handle stream initialization
+    console.log(`[handleHLSRequest] Starting stream for ${infoHash} index ${fileIndex}`);
+
+    const streamKey = infoHash + fileIndex;
+    if (!activeStreams.has(streamKey)) {
+      const streamPromise = startFFmpegHLS(infoHash, Number(fileIndex), basePath);
+      activeStreams.set(streamKey, streamPromise);
+      
+      setTimeout(() => {
+        activeStreams.delete(streamKey);
+      }, 300000);
+    }
+
+    // Wait for initial playlist
+    const playlistPath = path.join(basePath, "index.m3u8");
+    await waitForFile(playlistPath, 60000);
+
+    // Check for subtitle files and build track list
+    const subtitleTracks: SubtitleTrack[] = [];
+    
+    try {
+      const files = await fs.promises.readdir(basePath);
+      const subtitleFiles = files.filter(f => f.endsWith('.vtt'));
+      
+      for (const file of subtitleFiles) {
+        const filePath = path.join(basePath, file);
+        const stats = await fs.promises.stat(filePath);
+        if (stats.size > 0) {
+          const match = file.match(/subtitle_(\d+)\.vtt/);
+          const index = match ? parseInt(match[1]) : 0;
+          
+          subtitleTracks.push({
+            index,
+            language: `track_${index}`,
+            title: `Subtitle ${index + 1}`,
+            codec: 'webvtt',
+            fileName: file,
+            url: `http://localhost:3001/api/hls/${infoHash}/${fileIndex}/${file}`
+          });
+        }
+      }
+
+      // Create master playlist with subtitle references
+      if (subtitleTracks.length > 0) {
+        await createMasterPlaylist(basePath, subtitleTracks);
+      }
+    } catch (error) {
+      console.error("[handleHLSRequest] Error checking subtitle files:", error);
+    }
+
+    return new Response(
+      JSON.stringify({
+        playlistUrl: subtitleTracks.length > 0 
+          ? `http://localhost:3001/api/hls/${infoHash}/${fileIndex}/master.m3u8`
+          : `http://localhost:3001/api/hls/${infoHash}/${fileIndex}/index.m3u8`,
+        segmentDuration: HLS_CONFIG.segmentDuration,
+        targetLatency: HLS_CONFIG.targetLatency,
+        subtitles: subtitleTracks,
+      }),
+      {
+        status: 200,
+        headers: { 
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*",
+        },
+      }
+    );
+  } catch (e) {
+    console.error("[handleHLSRequest error]", (e as Error).message);
+    return new Response("Failed to start stream: " + (e as Error).message, {
+      status: 500,
+    });
+  }
+}
+
+async function startFFmpegHLS(infoHash: string, fileIndex: number, outputDir: string): Promise<void> {
+  console.log(`[startFFmpegHLS] Creating output directory: ${outputDir}`);
+  await fs.promises.mkdir(outputDir, { recursive: true });
+
+  const fileStream = getTorrentFile(infoHash, fileIndex);
+  if (!fileStream) throw new Error("Torrent file stream not found");
+
+  // Get file info to detect subtitle streams
+  let subtitleStreams: any[] = [];
+  try {
+    const fileInfo = await getFileInfo(infoHash, fileIndex);
+    subtitleStreams = fileInfo.streams?.filter((s: any) => s.codec_type === "subtitle") || [];
+    console.log(`[startFFmpegHLS] Found ${subtitleStreams.length} subtitle streams`);
+  } catch (error) {
+    console.error("[startFFmpegHLS] Error analyzing file:", error);
+  }
+
+  // Build FFmpeg command
+  const ffmpegArgs = [
+    "ffmpeg",
+    "-hide_banner",
+    "-loglevel", "info",
+    
+    // Input options
+    "-i", "pipe:0",
+    "-analyzeduration", "10000000",
+    "-probesize", "10000000",
+    "-fflags", "+genpts",
+    
+    // Video encoding
+    "-c:v", HLS_CONFIG.videoCodec,
+    "-preset", HLS_CONFIG.videoPreset,
+    "-crf", HLS_CONFIG.videoCRF.toString(),
+    "-maxrate", "2500k",
+    "-bufsize", "5000k",
+    "-vf", HLS_CONFIG.videoFilters,
+    "-g", String(Math.round(30 * HLS_CONFIG.segmentDuration)),
+    "-keyint_min", String(Math.round(30 * HLS_CONFIG.segmentDuration)),
+    "-sc_threshold", "0",
+    "-force_key_frames", `expr:gte(t,n_forced*${HLS_CONFIG.segmentDuration})`,
+    
+    // Audio encoding
+    "-c:a", HLS_CONFIG.audioCodec,
+    "-b:a", HLS_CONFIG.audioBitrate,
+    "-ac", HLS_CONFIG.audioChannels.toString(),
+    "-ar", HLS_CONFIG.audioSampleRate.toString(),
+    
+    // Main HLS output
+    "-f", "hls",
+    "-hls_time", HLS_CONFIG.segmentDuration.toString(),
+    "-hls_list_size", HLS_CONFIG.maxSegments.toString(),
+    "-hls_flags", "delete_segments+append_list+independent_segments",
+    "-hls_segment_type", "mpegts",
+    "-hls_segment_filename", path.join(outputDir, "segment_%03d.ts"),
+    "-start_number", "0",
+    "-hls_allow_cache", "0",
+    path.join(outputDir, "index.m3u8")
+  ];
+
+  // Add subtitle extraction for each detected stream
+  subtitleStreams.forEach((stream, index) => {
+    ffmpegArgs.push(
+      "-map", `0:s:${index}?`,
+      "-c:s", "webvtt",
+      "-f", "webvtt",
+      path.join(outputDir, `subtitle_${index}.vtt`)
+    );
+  });
+
+  console.log(`[startFFmpegHLS] Starting FFmpeg with subtitle extraction for ${subtitleStreams.length} tracks`);
+
+  const ffmpeg = Bun.spawn({
+    cmd: ffmpegArgs,
+    stdin: "pipe",
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+
+  const streamKey = infoHash + fileIndex;
+  runningFFmpegProcesses.set(streamKey, ffmpeg);
+
+  // Handle FFmpeg stderr output
+  (async () => {
+    const decoder = new TextDecoder();
+    for await (const chunk of ffmpeg.stderr) {
+      const output = decoder.decode(chunk);
+      console.log("[FFmpeg]", output.trim());
+    }
+  })();
+
+  // Pipe torrent stream to FFmpeg
+  pipeToSink(fileStream, ffmpeg.stdin).catch((e) => {
+    console.error("[pipeToSink error]", e);
+    ffmpeg.kill();
+  });
+
+  // Handle FFmpeg completion
+  ffmpeg.exited.then(async ({ code, signal }) => {
+    runningFFmpegProcesses.delete(streamKey);
+    console.log(`[startFFmpegHLS] FFmpeg exited with code ${code}, signal ${signal}`);
+    
+    cleanupOldSegments(outputDir).catch(console.error);
+  });
+}
+
+async function pipeToSink(readStream: import("stream").Readable, sink: Bun.FileSink) {
+  return new Promise<void>((resolve, reject) => {
+    let totalBytes = 0;
+    let lastLogTime = Date.now();
+    
+    readStream.on("data", (chunk) => {
+      totalBytes += chunk.length;
+      
+      const now = Date.now();
+      if (now - lastLogTime > 5000) {
+        console.log(`[pipeToSink] Progress: ${Math.round(totalBytes / 1024 / 1024)}MB piped`);
+        lastLogTime = now;
+      }
+      
+      const writePromise = sink.write(chunk);
+      writePromise.catch((e) => {
+        console.error("[pipeToSink] Error writing to sink:", e);
+        readStream.pause();
+        reject(e);
+      });
+    });
+    
+    readStream.on("end", () => {
+      console.log(`[pipeToSink] Stream ended, total: ${Math.round(totalBytes / 1024 / 1024)}MB`);
+      sink.end();
+      resolve();
+    });
+    
+    readStream.on("error", (err) => {
+      console.error("[pipeToSink] Read stream error:", err);
+      sink.end();
+      reject(err);
+    });
+
+    sink.on?.('error', (err: any) => {
+      console.error("[pipeToSink] Sink error:", err);
+      readStream.destroy();
+      reject(err);
+    });
+  });
+}
+
+async function cleanupOldSegments(outputDir: string) {
+  try {
+    const files = await fs.promises.readdir(outputDir);
+    const segmentFiles = files.filter(f => f.startsWith("segment_") && f.endsWith(".ts"));
+    
+    if (HLS_CONFIG.maxSegments > 0 && segmentFiles.length > HLS_CONFIG.maxSegments + 2) {
+      const toDelete = segmentFiles
+        .sort()
+        .slice(0, segmentFiles.length - HLS_CONFIG.maxSegments - 2);
+      
+      for (const file of toDelete) {
+        await fs.promises.unlink(path.join(outputDir, file));
+      }
+    }
+  } catch (e) {
+    console.error("[cleanup] Error cleaning up segments:", e);
+  }
+}
+
+function getContentType(fileName: string): string {
+  if (fileName.endsWith(".m3u8")) {
+    return "application/vnd.apple.mpegurl";
+  } else if (fileName.endsWith(".ts")) {
+    return "video/MP2T";
+  } else if (fileName.endsWith(".mp4")) {
+    return "video/mp4";
+  } else if (fileName.endsWith(".vtt")) {
+    return "text/vtt";
+  } else if (fileName.endsWith(".srt")) {
+    return "application/x-subrip";
+  }
+  return "application/octet-stream";
+}
+
+export function stopHLSStream(infoHash: string, fileIndex: number) {
+  const streamKey = infoHash + fileIndex;
+  const process = runningFFmpegProcesses.get(streamKey);
+  
+  if (process) {
+    console.log(`[stopHLSStream] Stopping stream ${streamKey}`);
+    process.kill();
+    runningFFmpegProcesses.delete(streamKey);
+    activeStreams.delete(streamKey);
+  }
+}
+
+export function cleanupAllStreams() {
+  console.log(`[cleanup] Stopping ${runningFFmpegProcesses.size} active streams`);
+  
+  for (const [key, process] of runningFFmpegProcesses) {
+    process.kill();
+  }
+  
+  runningFFmpegProcesses.clear();
+  activeStreams.clear();
+}
