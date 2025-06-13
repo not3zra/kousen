@@ -39,7 +39,7 @@ function waitForFile(filePath: string, timeoutMs = 60000): Promise<void> {
           try {
             const stats = fs.statSync(filePath);
             const content = fs.readFileSync(filePath, 'utf8');
-            if (stats.size > 0 && (content.includes('.ts') || content.includes('#EXT-X-ENDLIST'))) {
+            if (stats.size > 0 && (content.includes('.ts') || content.includes('.vtt') || content.includes('#EXT-X-ENDLIST'))) {
               clearInterval(interval);
               resolve();
             }
@@ -135,31 +135,27 @@ async function getFileInfo(infoHash: string, fileIndex: number) {
   });
 }
 
-async function createMasterPlaylist(outputDir: string, subtitleTracks: SubtitleTrack[]) {
+async function createMasterPlaylistWithSubtitles(outputDir: string, subtitleTracks: SubtitleTrack[]) {
   const masterPlaylistPath = path.join(outputDir, "master.m3u8");
   
   let masterContent = `#EXTM3U
 #EXT-X-VERSION:6
-#EXT-X-STREAM-INF:BANDWIDTH=2500000,RESOLUTION=1280x720,CODECS="avc1.64001f,mp4a.40.2"
-index.m3u8
 `;
 
-  // Add subtitle tracks to master playlist
+  // Add subtitle media declarations
   for (const track of subtitleTracks) {
     masterContent += `#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="${track.title}",DEFAULT=${track.index === 0 ? 'YES' : 'NO'},AUTOSELECT=${track.index === 0 ? 'YES' : 'NO'},FORCED=NO,LANGUAGE="${track.language}",URI="${track.fileName}"
 `;
   }
 
-  // Update the stream info to reference subtitles
-  if (subtitleTracks.length > 0) {
-    masterContent = masterContent.replace(
-      '#EXT-X-STREAM-INF:BANDWIDTH=2500000,RESOLUTION=1280x720,CODECS="avc1.64001f,mp4a.40.2"',
-      '#EXT-X-STREAM-INF:BANDWIDTH=2500000,RESOLUTION=1280x720,CODECS="avc1.64001f,mp4a.40.2",SUBTITLES="subs"'
-    );
-  }
+  // Add stream info with subtitle reference
+  const subtitleRef = subtitleTracks.length > 0 ? ',SUBTITLES="subs"' : '';
+  masterContent += `#EXT-X-STREAM-INF:BANDWIDTH=2500000,RESOLUTION=1280x720,CODECS="avc1.64001f,mp4a.40.2"${subtitleRef}
+index.m3u8
+`;
 
   await fs.promises.writeFile(masterPlaylistPath, masterContent);
-  console.log(`[createMasterPlaylist] Created master playlist with ${subtitleTracks.length} subtitle tracks`);
+  console.log(`[createMasterPlaylistWithSubtitles] Created master playlist with ${subtitleTracks.length} subtitle tracks`);
 }
 
 export async function handleHLSRequest(request: Request): Promise<Response> {
@@ -178,11 +174,11 @@ export async function handleHLSRequest(request: Request): Promise<Response> {
       const filePath = path.join(basePath, fileName);
 
       if (existsSync(filePath)) {
-        // Check if subtitle files have content
-        if (fileName.endsWith('.vtt') || fileName.endsWith('.srt')) {
+        // Check if subtitle playlist files have content
+        if (fileName.endsWith('_vtt.m3u8')) {
           const stats = await fs.promises.stat(filePath);
           if (stats.size === 0) {
-            return new Response("Subtitle file not ready", { status: 404 });
+            return new Response("Subtitle playlist not ready", { status: 404 });
           }
         }
 
@@ -200,7 +196,7 @@ export async function handleHLSRequest(request: Request): Promise<Response> {
           "Content-Type": contentType,
           "Cache-Control": fileName.endsWith(".m3u8") 
             ? "no-cache, no-store, must-revalidate" 
-            : fileName.endsWith(".vtt") || fileName.endsWith(".srt")
+            : fileName.endsWith(".vtt")
             ? "public, max-age=3600"
             : "public, max-age=86400",
           "Access-Control-Allow-Origin": "*",
@@ -230,35 +226,52 @@ export async function handleHLSRequest(request: Request): Promise<Response> {
     const playlistPath = path.join(basePath, "index.m3u8");
     await waitForFile(playlistPath, 60000);
 
-    // Check for subtitle files and build track list
+    // Check for subtitle playlist files and build track list
     const subtitleTracks: SubtitleTrack[] = [];
-    
+
     try {
       const files = await fs.promises.readdir(basePath);
-      const subtitleFiles = files.filter(f => f.endsWith('.vtt'));
       
-      for (const file of subtitleFiles) {
+      // Look for subtitle playlist files (index_vtt.m3u8, index0_vtt.m3u8, etc.)
+      const subtitlePlaylistFiles = files.filter(f => f.endsWith('_vtt.m3u8'))
+        .sort();
+      
+      console.log(`[handleHLSRequest] Found subtitle playlist files: ${subtitlePlaylistFiles.join(', ')}`);
+      
+      for (const file of subtitlePlaylistFiles) {
         const filePath = path.join(basePath, file);
-        const stats = await fs.promises.stat(filePath);
-        if (stats.size > 0) {
-          const match = file.match(/subtitle_(\d+)\.vtt/);
-          const index = match ? parseInt(match[1]) : 0;
-          
-          subtitleTracks.push({
-            index,
-            language: `track_${index}`,
-            title: `Subtitle ${index + 1}`,
-            codec: 'webvtt',
-            fileName: file,
-            url: `http://localhost:3001/api/hls/${infoHash}/${fileIndex}/${file}`
-          });
+        
+        try {
+          const stats = await fs.promises.stat(filePath);
+          if (stats.size > 0) {
+            // Extract index from filename (index_vtt.m3u8 -> 0, index0_vtt.m3u8 -> 0, index1_vtt.m3u8 -> 1, etc.)
+            let index = 0;
+            const indexMatch = file.match(/^index(\d+)_vtt\.m3u8$/);
+            if (indexMatch) {
+              index = parseInt(indexMatch[1]);
+            } else if (file === 'index_vtt.m3u8') {
+              index = 0; // Main subtitle track
+            }
+            
+            subtitleTracks.push({
+              index,
+              language: 'und',
+              title: index === 0 ? 'Subtitles' : `Subtitle ${index + 1}`,
+              codec: 'webvtt',
+              fileName: file, // This is the playlist file, not individual VTT segments
+              url: `http://localhost:3001/api/hls/${infoHash}/${fileIndex}/${file}`
+            });
+          }
+        } catch (statError) {
+          console.warn(`[handleHLSRequest] Could not stat subtitle playlist ${file}:`, statError);
         }
       }
 
+      console.log(`[handleHLSRequest] Created ${subtitleTracks.length} subtitle tracks`);
+
       // Create master playlist with subtitle references
-      if (subtitleTracks.length > 0) {
-        await createMasterPlaylist(basePath, subtitleTracks);
-      }
+      await createMasterPlaylistWithSubtitles(basePath, subtitleTracks);
+      
     } catch (error) {
       console.error("[handleHLSRequest] Error checking subtitle files:", error);
     }
@@ -423,7 +436,7 @@ async function pipeToSink(readStream: import("stream").Readable, sink: Bun.FileS
     
     readStream.on("error", (err) => {
       console.error("[pipeToSink] Read stream error:", err);
-      sink.end();
+      readStream.destroy();
       reject(err);
     });
 
