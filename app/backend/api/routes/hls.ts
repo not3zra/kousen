@@ -451,22 +451,25 @@ async function pipeToSink(readStream: import("stream").Readable, sink: Bun.FileS
 async function cleanupOldSegments(outputDir: string) {
   try {
     const files = await fs.promises.readdir(outputDir);
-    const segmentFiles = files.filter(f => f.startsWith("segment_") && f.endsWith(".ts"));
+    const segmentFiles = files.filter(f =>
+      (f.startsWith("segment_") && f.endsWith(".ts")) || // Existing video segments
+      (f.match(/^index(\d+)?\.vtt$/)) // Add subtitle VTT segments (e.g., index.vtt, index0.vtt, index1.vtt, etc.)
+    );
     
     if (HLS_CONFIG.maxSegments > 0 && segmentFiles.length > HLS_CONFIG.maxSegments + 2) {
       const toDelete = segmentFiles
-        .sort()
+        .sort() // Sort to get oldest first
         .slice(0, segmentFiles.length - HLS_CONFIG.maxSegments - 2);
       
       for (const file of toDelete) {
         await fs.promises.unlink(path.join(outputDir, file));
+        // console.log(`[cleanupOldSegments] Deleted: ${path.join(outputDir, file)}`); // Uncomment for debugging
       }
     }
   } catch (e) {
-    console.error("[cleanup] Error cleaning up segments:", e);
+    console.error("[cleanupOldSegments] Error cleaning up segments:", e);
   }
 }
-
 function getContentType(fileName: string): string {
   if (fileName.endsWith(".m3u8")) {
     return "application/vnd.apple.mpegurl";
