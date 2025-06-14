@@ -72,12 +72,12 @@ export default function AutoRedirectStream() {
   }
 
   if (loading) {
-    return <div className="text-center p-4">Scanning torrent for playable files...</div>;
+    return <div className="text-center p-4 text-xl font-sans">Scanning torrent for playable files...</div>;
   }
 
   if (error) {
     return (
-      <div className="text-center p-4 text-red-500">
+      <div className="text-center p-4 text-red-500 font-sans">
         <p>{error}</p>
         <button
           className="mt-4 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700"
@@ -98,9 +98,9 @@ export default function AutoRedirectStream() {
   // and we are not in manual mode, show a waiting message.
   if (!torrentInfo || (!torrentInfo.ready && !manualMode)) {
       return (
-          <div className="text-center p-4 text-gray-500">
+          <div className="text-center p-4 text-lg text-gray-500">
               <p>Waiting for torrent metadata to be ready...</p>
-              {torrentInfo && <p className="text-sm">Current State: {torrentInfo.state}</p>}
+              {torrentInfo && <p className="text-md">Current State: {torrentInfo.state}</p>}
           </div>
       );
   }

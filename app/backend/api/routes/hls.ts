@@ -248,7 +248,7 @@ export async function handleHLSRequest(request: Request): Promise<Response> {
             let index = 0;
             const indexMatch = file.match(/^index(\d+)_vtt\.m3u8$/);
             if (indexMatch) {
-              index = parseInt(indexMatch[1]);
+              index = parseInt(indexMatch[1]!);
             } else if (file === 'index_vtt.m3u8') {
               index = 0; // Main subtitle track
             }

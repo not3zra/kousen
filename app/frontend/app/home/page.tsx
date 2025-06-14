@@ -25,32 +25,41 @@ export default function Home() {
   }
 
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center p-4">
-      <h1 className="text-3xl font-bold mb-6">Torrent Streaming App</h1>
+    <main className="flex min-h-screen flex-col items-center justify-center p-6 font-sans tracking-wide bg-black text-white">
+    <h1 className="text-4xl font-semibold mb-2">placeholder name lol</h1>
+    <p className="text-zinc-400 mb-8 text-center text-sm max-w-md">
+      Paste a magnet link below to start streaming instantly.<br></br>No downloads, no accounts.
+    </p>
 
-      <div className="w-full max-w-md bg-gray-800 p-6 rounded-lg">
-        <div className="mb-4">
-          <label className="block text-sm font-medium mb-1">Magnet Link</label>
-          <input
-            type="text"
-            value={magnetURI}
-            onChange={(e) => setMagnetURI(e.target.value)}
-            className="w-full p-2 bg-gray-700 rounded text-white"
-            placeholder="Enter magnet link"
-            required
-          />
-        </div>
+    {/* Input */}
+    <input
+      type="text"
+      value={magnetURI}
+      onChange={(e) => setMagnetURI(e.target.value)}
+      className="w-full max-w-md px-4 py-3 mb-4 bg-zinc-900 border border-zinc-700 rounded-xl placeholder-zinc-500 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500 transition-all"
+      placeholder="magnet:?xt=urn:btih:..."
+      required
+    />
 
-        {error && <div className="text-red-400 mb-2">{error}</div>}
+    {/* Error */}
+    {error && <div className="text-red-400 mb-2 text-sm">{error}</div>}
 
-        <button
-          onClick={handleStreamClick}
-          className="w-full bg-blue-600 p-2 rounded hover:bg-blue-700 disabled:opacity-50"
-          disabled={loading || !magnetURI}
-        >
-          {loading ? 'Adding Torrent...' : 'Stream Torrent'}
-        </button>
-      </div>
-    </main>
+    {/* Button */}
+    <button
+      onClick={handleStreamClick}
+      className="w-full max-w-md py-3 bg-purple-600 rounded-xl hover:bg-purple-700 transition disabled:opacity-50 text-sm font-medium"
+      disabled={loading || !magnetURI}
+    >
+      {loading ? 'Adding Torrent…' : 'Stream Torrent'}
+    </button>
+
+    {/* Disclaimer */}
+    <div className="mt-6 text-xs text-zinc-500 text-center space-y-1 max-w-md">
+      <p>✅ Magnet links only. Instant streaming supported.</p>
+      <p>🚫 No copyrighted material.</p>
+      <p>⚠️ This app does not store or log any torrent data.</p>
+    </div>
+  </main>
+
   );
 }

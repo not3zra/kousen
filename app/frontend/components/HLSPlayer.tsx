@@ -593,7 +593,7 @@ export default function App({ infoHash, fileIndex, fileName }: HlsPlayerProps) {
   // --- Render Logic ---
   if (error) {
     return (
-      <div className="flex items-center justify-center h-64 bg-black text-red-500 rounded-lg">
+      <div className="flex items-center justify-center h-64 bg-black text-red-500 rounded-lg font-sans">
         <p>Error: {error}</p>
       </div>
     );
@@ -602,9 +602,9 @@ export default function App({ infoHash, fileIndex, fileName }: HlsPlayerProps) {
   // Initial loading state (before playlist URL is fetched)
   if (!playlistUrl && isLoading) {
     return (
-      <div className="flex flex-col items-center justify-center h-64 bg-black text-white rounded-lg">
+      <div className="flex flex-col items-center justify-center h-full bg-black text-white rounded-lg">
         <div className="animate-spin rounded-full h-20 w-20 border-t-4 border-b-4 border-blue-500"></div>
-        <p className="mt-4 text-lg">Loading HLS stream...</p>
+        <p className="mt-4 text-lg font-sans">Loading HLS stream...</p>
       </div>
     );
   }
@@ -622,7 +622,7 @@ export default function App({ infoHash, fileIndex, fileName }: HlsPlayerProps) {
   return (
     <div
       ref={playerWrapperRef}
-      className="relative w-full h-full bg-black flex items-center justify-center rounded-lg overflow-hidden group"
+      className="relative w-full h-full bg-black flex items-center justify-center rounded-lg overflow-hidden group font-sans"
       // Use the dedicated handleWrapperDoubleClick for this prop
       onDoubleClick={handleWrapperDoubleClick}
       onTouchStart={handleTouchStart}
@@ -661,41 +661,46 @@ export default function App({ infoHash, fileIndex, fileName }: HlsPlayerProps) {
           aria-label={isPlaying ? 'Pause' : 'Play'}
         >
           {isPlaying ? (
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-8 h-8">
-              <path fillRule="evenodd" d="M6.75 5.25a.75.75 0 01.75-.75H9a.75.75 0 01.75.75v13.5a.75.75 0 01-.75.75H7.5a.75.75 0 01-.75-.75V5.25zm7.5 0a.75.75 0 01.75-.75h1.5a.75.75 0 01.75.75v13.5a.75.75 0 01-.75.75h-1.5a.75.75 0 01-.75-.75V5.25z" clipRule="evenodd" />
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="size-8">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 5.25v13.5m-7.5-13.5v13.5" />
             </svg>
+
           ) : (
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-8 h-8">
-              <path fillRule="evenodd" d="M4.5 5.653c0-1.426 1.529-2.38 2.872-1.667l11.55 6.416c1.18 0.656 1.18 2.31 0 2.966l-11.55 6.416c-1.343 0.713-2.872-0.241-2.872-1.667V5.653z" clipRule="evenodd" />
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="size-8">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M5.25 5.653c0-.856.917-1.398 1.667-.986l11.54 6.347a1.125 1.125 0 0 1 0 1.972l-11.54 6.347a1.125 1.125 0 0 1-1.667-.986V5.653Z" />
             </svg>
+
           )}
         </button>
-        <span className="text-white text-sm font-mono">{formatTime(currentTime)}</span>
+        <span className="text-white text-lg font-sans">{formatTime(currentTime)}</span>
 
         {/* Progress Bar */}
+       {/* Progress Bar */}
         <div
           ref={progressBarRef}
-          className="flex-grow h-2 bg-gray-600 rounded-full cursor-pointer relative overflow-hidden"
+          className="flex-grow h-1 bg-gray-700/50 rounded-full cursor-pointer relative"
           onMouseDown={handleMouseDownProgressBar}
           onTouchStart={handleMouseDownProgressBar}
         >
           {/* Buffered progress */}
           <div
-            className="absolute top-0 left-0 h-full bg-gray-500 rounded-full"
+            className="absolute top-0 left-0 h-full bg-gray-500/40 rounded-full transition-all"
             style={{ width: `${(buffered / duration) * 100}%` }}
           ></div>
+
           {/* Current playback progress */}
           <div
-            className="absolute top-0 left-0 h-full bg-blue-500 rounded-full"
+            className="absolute top-0 left-0 h-full bg-white/80 transition-all rounded-full"
             style={{ width: `${(currentTime / duration) * 100}%` }}
           ></div>
+
           {/* Playhead thumb */}
           <div
-            className="absolute top-1/2 -translate-y-1/2 h-4 w-4 bg-blue-500 rounded-full -ml-2 z-10"
+            className="absolute top-1/2 -translate-y-1/2 h-3 w-3 border-2 bg-white rounded-full -ml-1.5 z-10 shadow-sm transition-all"
             style={{ left: `${(currentTime / duration) * 100}%` }}
           ></div>
         </div>
-        <span className="text-white text-sm font-mono">{formatTime(duration)}</span>
+        <span className="text-white text-lg font-sans">{formatTime(duration)}</span>
 
         {/* Volume Controls */}
         <div className="flex items-center space-x-2">
@@ -705,25 +710,43 @@ export default function App({ infoHash, fileIndex, fileName }: HlsPlayerProps) {
             aria-label={isMuted ? 'Unmute' : 'Mute'}
           >
             {isMuted || volume === 0 ? (
-              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-6 h-6">
-                <path d="M13.5 4.06c0-1.336-1.616-2.005-2.56-1.194L.86 8.1c-1.006.83-1.006 2.394 0 3.225l10.08 8.944c.944.81 2.56-.058 2.56-1.194V4.06zM18.04 11.25a.75.75 0 000 1.5 6.75 6.75 0 010 6.75.75.75 0 001.5 0 8.25 8.25 0 000-9.75.75.75 0 00-1.5 0zM19.54 9.75a.75.75 0 000 1.5 9.75 9.75 0 010 9.75.75.75 0 001.5 0 11.25 11.25 0 000-12.75.75.75 0 00-1.5 0z" />
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="size-8">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M17.25 9.75 19.5 12m0 0 2.25 2.25M19.5 12l2.25-2.25M19.5 12l-2.25 2.25m-10.5-6 4.72-4.72a.75.75 0 0 1 1.28.53v15.88a.75.75 0 0 1-1.28.53l-4.72-4.72H4.51c-.88 0-1.704-.507-1.938-1.354A9.009 9.009 0 0 1 2.25 12c0-.83.112-1.633.322-2.396C2.806 8.756 3.63 8.25 4.51 8.25H6.75Z" />
               </svg>
             ) : (
-              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-6 h-6">
-                <path fillRule="evenodd" d="M9.363 2.5a1.125 1.125 0 00-1.077.711L.93 7.583A1.125 1.125 0 000 8.709V15.3c0 .599.304 1.144.793 1.458l6.956 4.332c.542.337 1.25.074 1.573-.473A1.125 1.125 0 009.75 20.25V3.75c0-.599-.304-1.144-.793-1.458a1.125 1.125 0 00-.594-.192zM18.75 8.25a.75.75 0 00-1.5 0v7.5a.75.75 0 001.5 0v-7.5zM21.75 6.75a.75.75 0 00-1.5 0v10.5a.75.75 0 001.5 0V6.75z" clipRule="evenodd" />
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="size-8">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M19.114 5.636a9 9 0 0 1 0 12.728M16.463 8.288a5.25 5.25 0 0 1 0 7.424M6.75 8.25l4.72-4.72a.75.75 0 0 1 1.28.53v15.88a.75.75 0 0 1-1.28.53l-4.72-4.72H4.51c-.88 0-1.704-.507-1.938-1.354A9.009 9.009 0 0 1 2.25 12c0-.83.112-1.633.322-2.396C2.806 8.756 3.63 8.25 4.51 8.25H6.75Z" />
               </svg>
+
             )}
           </button>
-          <input
-            type="range"
-            min="0"
-            max="1"
-            step="0.01"
-            value={volume}
-            onChange={handleVolumeSliderChange}
-            className="w-24 h-1 bg-gray-600 rounded-full appearance-none cursor-pointer [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-blue-500 [&::-moz-range-thumb]:h-3 [&::-moz-moz-range-thumb]:w-3 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:bg-blue-500"
-            aria-label="Volume slider"
-          />
+        <div className="relative w-24 h-1 bg-gray-700/50 rounded-full">
+        {/* Volume fill */}
+        <div
+          className="absolute top-0 left-0 h-full bg-white/80 rounded-full pointer-events-none"
+          style={{ width: `${volume * 100}%` }}
+        ></div>
+
+        {/* Range input */}
+        <input
+          type="range"
+          min="0"
+          max="1"
+          step="0.01"
+          value={volume}
+          onChange={handleVolumeSliderChange}
+          className="absolute top-0 left-0 w-full h-full appearance-none bg-transparent cursor-pointer
+                    [&::-webkit-slider-thumb]:appearance-none 
+                    [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:w-3 
+                    [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-white/80
+                    [&::-moz-range-thumb]:appearance-none 
+                    [&::-moz-range-thumb]:h-3 [&::-moz-range-thumb]:w-3 
+                    [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:bg-white/80
+                    focus:outline-none"
+          aria-label="Volume slider"
+        />
+      </div>
+
         </div>
 
         {/* Subtitle / CC Button (simplified for single track) */}
@@ -734,9 +757,9 @@ export default function App({ infoHash, fileIndex, fileName }: HlsPlayerProps) {
             aria-label={activeSubtitleTrack !== -1 ? 'Disable Subtitles' : 'Enable Subtitles'}
           >
             {/* CC icon */}
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-6 h-6">
-              <path d="M6 3.75A.75.75 0 016.75 3h10.5a.75.75 0 01.75.75v16.5a.75.75 0 01-.75.75H6.75a.75.75 0 01-.75-.75V3.75zM12 7a.75.75 0 00-.75.75v3.5a.75.75 0 00.75.75h1.5a.75.75 0 00.75-.75v-3.5a.75.75 0 00-.75-.75H12zM7.5 7.75a.75.75 0 00-.75.75v3.5a.75.75 0 00.75.75h1.5a.75.75 0 00.75-.75v-3.5a.75.75 0 00-.75-.75h-1.5zM12 13.25a.75.75 0 00-.75.75v3.5a.75.75 0 00.75.75h1.5a.75.75 0 00.75-.75v-3.5a.75.75 0 00-.75-.75H12zM7.5 14.25a.75.75 0 00-.75.75v3.5a.75.75 0 00.75.75h1.5a.75.75 0 00.75-.75v-3.5a.75.75 0 00-.75-.75h-1.5z" />
-            </svg>
+            {activeSubtitleTrack !== -1 ? (<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-captions-icon lucide-captions"><rect width="18" height="14" x="3" y="5" rx="2" ry="2"/><path d="M7 15h4M15 15h2M7 11h2M13 11h4"/></svg>):(
+              <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-captions-off-icon lucide-captions-off"><path d="M10.5 5H19a2 2 0 0 1 2 2v8.5"/><path d="M17 11h-.5"/><path d="M19 19H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2"/><path d="m2 2 20 20"/><path d="M7 11h4"/><path d="M7 15h2.5"/></svg>
+            )}
           </button>
         )}
 
@@ -747,13 +770,15 @@ export default function App({ infoHash, fileIndex, fileName }: HlsPlayerProps) {
           aria-label={isFullScreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
         >
           {isFullScreen ? (
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-6 h-6">
-              <path d="M3.75 3.75L12 12m0 0l8.25 8.25M12 12L3.75 20.25M12 12l8.25-8.25" />
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="size-8">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M9 9V4.5M9 9H4.5M9 9 3.75 3.75M9 15v4.5M9 15H4.5M9 15l-5.25 5.25M15 9h4.5M15 9V4.5M15 9l5.25-5.25M15 15h4.5M15 15v4.5m0-4.5 5.25 5.25" />
             </svg>
+
           ) : (
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-6 h-6">
-              <path d="M3.75 3.75H7.5V7.5H3.75V3.75ZM16.5 3.75H20.25V7.5H16.5V3.75ZM3.75 16.5H7.5V20.25H3.75V16.5ZM16.5 16.5H20.25V20.25H16.5V16.5Z" />
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="size-8">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15" />
             </svg>
+
           )}
         </button>
       </div>
@@ -772,13 +797,15 @@ export default function App({ infoHash, fileIndex, fileName }: HlsPlayerProps) {
           aria-label={isPlaying ? 'Pause' : 'Play'}
         >
           {isPlaying ? (
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-8 h-8">
-              <path fillRule="evenodd" d="M6.75 5.25a.75.75 0 01.75-.75H9a.75.75 0 01.75.75v13.5a.75.75 0 01-.75.75H7.5a.75.75 0 01-.75-.75V5.25zm7.5 0a.75.75 0 01.75-.75h1.5a.75.75 0 01.75.75v13.5a.75.75 0 01-.75.75h-1.5a.75.75 0 01-.75-.75V5.25z" clipRule="evenodd" />
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="size-16">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 5.25v13.5m-7.5-13.5v13.5" />
             </svg>
+
           ) : (
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-8 h-8">
-              <path fillRule="evenodd" d="M4.5 5.653c0-1.426 1.529-2.38 2.872-1.667l11.55 6.416c1.18 0.656 1.18 2.31 0 2.966l-11.55 6.416c-1.343 0.713-2.872-0.241-2.872-1.667V5.653z" clipRule="evenodd" />
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="size-16">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M5.25 5.653c0-.856.917-1.398 1.667-.986l11.54 6.347a1.125 1.125 0 0 1 0 1.972l-11.54 6.347a1.125 1.125 0 0 1-1.667-.986V5.653Z" />
             </svg>
+
           )}
         </button>
       </div>

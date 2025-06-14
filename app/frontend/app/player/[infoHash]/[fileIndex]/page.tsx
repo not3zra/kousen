@@ -1,6 +1,5 @@
 'use client';
 
-import VideoPlayer from "@/components/VideoPlayer";
 import { fetchTorrentInfo } from "@/lib/api";
 import { TorrentInfo as TorrentInfoType, TorrentFile } from "@/types/torrent";
 import { useEffect, useState } from "react";
@@ -69,12 +68,12 @@ export default function Stream() {
   }, [infoHash, fileIndex, selectedFile, router]);
 
   if (loading && !torrentInfo) {
-    return <div className="text-center p-4">Loading torrent info...</div>;
+    return <div className="text-center p-4 text-xl font-sans">Loading torrent info...</div>;
   }
 
   if (error) {
     return (
-      <div className="text-center p-4 text-red-500">
+      <div className="text-center p-4 text-red-500 text-lg font-sans">
         <p>{error}</p>
         <button
           onClick={() => {
@@ -103,7 +102,7 @@ export default function Stream() {
 
   if (!torrentInfo) {
     return (
-      <div className="text-center p-4 text-gray-500">
+      <div className="text-center p-4 text-lg text-gray-500 font-sans">
         No torrent info available.
       </div>
     );
@@ -121,22 +120,22 @@ export default function Stream() {
         className="fixed top-4 left-4 z-20 bg-gray-900/80 text-white rounded-full p-2 hover:bg-gray-700 transition-transform duration-200 hover:scale-105"
         aria-label="Back to homepage"
       >
-        <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <svg xmlns="http://www.w3.org/2000/svg" className="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
         </svg>
       </button>
-      <div className="fixed top-4 right-4 z-20 text-right flex space-x-2 items-center">
+      <div className="fixed top-4 right-4 z-20 text-right flex space-x-2 items-center text-sm font-sans">
         <TorrentInfoDisplay info={torrentInfo} />
         <button
           onClick={() => setShowFileSelector(!showFileSelector)}
-          className="bg-gray-900/80 text-white rounded px-3 py-1.5 text-sm hover:bg-gray-700 transition-colors duration-200"
+          className="bg-gray-900/80 text-white rounded px-4 py-2 text-md hover:bg-gray-700 transition-colors duration-200 font-sans"
           aria-expanded={showFileSelector}
           aria-label="Toggle file selector"
         >
           {showFileSelector ? 'Hide Files' : 'Files'}
         </button>
         {showFileSelector && (
-          <div className="absolute mt-25 bg-gray-900/90 rounded-lg shadow-lg p-3 w-full max-w-[200px] right-0 transform-gpu transition-opacity duration-300">
+          <div className="absolute mt-30 bg-gray-900/90 rounded-lg shadow-lg p-3 w-full max-w-[200px] right-0 transform-gpu transition-opacity duration-300 font-sans">
             <FileSelector files={torrentInfo.files} onSelect={(file) => { setSelectedFile(file); setShowFileSelector(false); }} />
           </div>
         )}
