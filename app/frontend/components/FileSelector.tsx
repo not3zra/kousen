@@ -35,29 +35,32 @@ export default function FileSelector({ files, onSelect }: FileSelectorProps) {
   const fileList = files.filter(file => isStreamableVideo(file.name));
 
   return (
-    <div className="text-sm">
-      {fileList.length === 0 ? (
-        <p className="text-gray-400">No playable video files found in this torrent.</p>
-      ) : (
-        <ul
-          className="space-y-1 max-h-40 overflow-y-auto pr-2" // Added max-h-40 for max height (approx. 5 items), overflow-y-auto for scroll, pr-2 for scrollbar space
-          role="menu"
-          aria-label="Select video file"
-        >
-          {fileList.map((file, index) => (
-            <li
-              key={index}
-              className="cursor-pointer text-left py-1 px-2 rounded hover:bg-gray-700 text-white transition-colors duration-200 block truncate" // Added 'block' and 'truncate' to fit text
-              onClick={() => onSelect(file)}
-              tabIndex={0}
-              role="menuitem"
-              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onSelect(file); }}
-            >
-              {file.name}
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
+    <div className="text-sm text-white font-sans">
+    {fileList.length === 0 ? (
+      <p className="text-gray-400">No playable video files found in this torrent.</p>
+    ) : (
+      <ul
+        className="space-y-1 max-h-40 overflow-y-auto pr-2 custom-scrollbar"
+        role="menu"
+        aria-label="Select video file"
+      >
+        {fileList.map((file, index) => (
+          <li
+            key={index}
+            className="cursor-pointer text-left py-2 px-3 rounded-lg bg-white/5 hover:bg-white/10 transition-colors duration-200 truncate"
+            onClick={() => onSelect(file)}
+            tabIndex={0}
+            role="menuitem"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') onSelect(file);
+            }}
+          >
+            {file.name}
+          </li>
+        ))}
+      </ul>
+    )}
+  </div>
+
   );
 }

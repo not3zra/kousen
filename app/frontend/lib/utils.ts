@@ -41,3 +41,10 @@ export function isStreamableVideo(fileName: string): boolean {
   // A file is streamable if it's natively supported OR it's a transcodable format
   return nativelySupportedExtensions.includes(ext || '') || transcodableExtensions.includes(ext || '');
 }
+
+export function requiresTranscoding(fileName: string): boolean {
+  const nonTranscodableExtensions = ['mp4', 'webm', 'ogg']; // Formats supported natively by most browsers
+  const ext = fileName.split('.').pop()?.toLowerCase();
+
+  return !ext || !nonTranscodableExtensions.includes(ext);
+}

@@ -7,9 +7,12 @@ import { useParams, useRouter } from "next/navigation";
 import TorrentInfoDisplay from "@/components/TorrentInfo";
 import FileSelector from "@/components/FileSelector";
 import { isStreamableVideo } from "@/lib/utils";
+import { requiresTranscoding } from "@/lib/utils";
+import VideoPlayer from "@/components/VideoPlayer";
 import HlsPlayerComponent from "@/components/HLSPlayer";
+import { withAuth } from "@/components/WithAuth";
 
-export default function Stream() {
+function Stream() {
   const params = useParams();
   const router = useRouter();
   const infoHash = params?.infoHash as string;
@@ -112,34 +115,74 @@ export default function Stream() {
   <main className="relative h-screen bg-black overflow-hidden">
       {selectedFile && (
         <div className="fixed inset-0 z-0">
-          <HlsPlayerComponent infoHash={infoHash} fileIndex={selectedFile.originalIndex} fileName={selectedFile.name}/>
+         {!requiresTranscoding(selectedFile.name) ? (
+          <VideoPlayer
+            infoHash={infoHash}
+            fileIndex={selectedFile.originalIndex}
+            fileName={selectedFile.name}
+            allTorrentFiles={torrentInfo.files}
+          />
+    ) : (
+      <HlsPlayerComponent
+        infoHash={infoHash}
+        fileIndex={selectedFile.originalIndex}
+        fileName={selectedFile.name}
+      />
+    )}
         </div>
       )}
       <button
-        onClick={() => router.push('/')}
-        className="fixed top-4 left-4 z-20 bg-gray-900/80 text-white rounded-full p-2 hover:bg-gray-700 transition-transform duration-200 hover:scale-105"
+        onClick={() => router.push('/home')}
+        className="fixed top-4 left-4 z-20 text-white bg-black/50 hover:bg-white/10 p-2 rounded-full transition-all duration-200 backdrop-blur-sm transition-transform duration-200 hover:scale-105"
         aria-label="Back to homepage"
       >
-        <svg xmlns="http://www.w3.org/2000/svg" className="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-        </svg>
+       <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="size-7.5">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5 8.25 12l7.5-7.5" />
+      </svg>
+
       </button>
-      <div className="fixed top-4 right-4 z-20 text-right flex space-x-2 items-center text-sm font-sans">
-        <TorrentInfoDisplay info={torrentInfo} />
-        <button
-          onClick={() => setShowFileSelector(!showFileSelector)}
-          className="bg-gray-900/80 text-white rounded px-4 py-2 text-md hover:bg-gray-700 transition-colors duration-200 font-sans"
-          aria-expanded={showFileSelector}
-          aria-label="Toggle file selector"
-        >
-          {showFileSelector ? 'Hide Files' : 'Files'}
-        </button>
-        {showFileSelector && (
-          <div className="absolute mt-30 bg-gray-900/90 rounded-lg shadow-lg p-3 w-full max-w-[200px] right-0 transform-gpu transition-opacity duration-300 font-sans">
-            <FileSelector files={torrentInfo.files} onSelect={(file) => { setSelectedFile(file); setShowFileSelector(false); }} />
-          </div>
+    <div className="fixed top-4 right-4 z-20 flex items-center gap-4 text-sm font-sans">
+      {/* Torrent Info Display */}
+      <TorrentInfoDisplay info={torrentInfo} />
+
+      {/* File Toggle Button + Selector */}
+      <div className="relative">
+      <button
+        onClick={() => setShowFileSelector(!showFileSelector)}
+        className="text-white bg-black/50 hover:bg-white/10 px-3 py-2 rounded-md transition-colors"
+        aria-expanded={showFileSelector}
+        aria-label="Toggle file selector"
+      >
+        {showFileSelector ? (
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-7.5 h-7.5">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M15 13.5H9m4.06-7.19-2.12-2.12a1.5 1.5 0 0 0-1.061-.44H4.5A2.25 2.25 0 0 0 2.25 6v12a2.25 2.25 0 0 0 2.25 2.25h15A2.25 2.25 0 0 0 21.75 18V9a2.25 2.25 0 0 0-2.25-2.25h-5.379a1.5 1.5 0 0 1-1.06-.44Z" />
+            </svg>
+        ) : (
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-7.5 h-7.5">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M12 10.5v6m3-3H9m4.06-7.19-2.12-2.12a1.5 1.5 0 0 0-1.061-.44H4.5A2.25 2.25 0 0 0 2.25 6v12a2.25 2.25 0 0 0 2.25 2.25h15A2.25 2.25 0 0 0 21.75 18V9a2.25 2.25 0 0 0-2.25-2.25h-5.379a1.5 1.5 0 0 1-1.06-.44Z" />
+            </svg>
         )}
+      </button>
+
+      {/* Animated dropdown */}
+      <div
+        className={`absolute right-0 mt-2 w-48 bg-black/80 backdrop-blur-md rounded-lg shadow-lg p-3 z-50 transition-all duration-300 ease-out transform-gpu
+          ${showFileSelector ? 'opacity-100 scale-100 translate-y-0 pointer-events-auto' : 'opacity-0 scale-95 translate-y-1 pointer-events-none'}`}
+      >
+        <FileSelector
+          files={torrentInfo.files}
+          onSelect={(file) => {
+            setSelectedFile(file);
+            setShowFileSelector(false);
+          }}
+        />
       </div>
+    </div>
+
+    </div>
+
     </main>
   );
 }
+
+export default withAuth(Stream)

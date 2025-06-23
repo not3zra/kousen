@@ -6,9 +6,10 @@ import { fetchTorrentInfo } from "@/lib/api";
 import { TorrentInfo as TorrentInfoType, TorrentFile } from "@/types/torrent";
 import FileSelector from "@/components/FileSelector"; // Keep this import for the FileSelector component
 import { isStreamableVideo } from "@/lib/utils";
+import { withAuth } from "@/components/WithAuth";
 
 
-export default function AutoRedirectStream() {
+function AutoRedirectStream() {
   const { infoHash } = useParams();
   const router = useRouter();
   const [torrentInfo, setTorrentInfo] = useState<TorrentInfoType | null>(null);
@@ -98,7 +99,7 @@ export default function AutoRedirectStream() {
   // and we are not in manual mode, show a waiting message.
   if (!torrentInfo || (!torrentInfo.ready && !manualMode)) {
       return (
-          <div className="text-center p-4 text-lg text-gray-500">
+          <div className="text-center p-4 text-lg text-gray-500 font-sans">
               <p>Waiting for torrent metadata to be ready...</p>
               {torrentInfo && <p className="text-md">Current State: {torrentInfo.state}</p>}
           </div>
@@ -107,7 +108,7 @@ export default function AutoRedirectStream() {
 
   // If torrentInfo is ready but no streamable files, or we are in manual mode
   return (
-    <div className="p-4 text-center">
+    <div className="p-4 text-center font-sans">
       <h1 className="text-2xl font-bold mb-4">{torrentInfo.name}</h1>
       {manualMode && (
         <>
@@ -122,3 +123,5 @@ export default function AutoRedirectStream() {
     </div>
   );
 }
+
+export default withAuth(AutoRedirectStream);

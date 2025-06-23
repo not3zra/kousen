@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useRef, useEffect, useState, useCallback, useMemo } from 'react';
+import React, { useRef, useEffect, useState, useCallback} from 'react';
 import Hls from 'hls.js';
+
 
 interface HlsPlayerProps {
   infoHash: string;
@@ -10,23 +11,9 @@ interface HlsPlayerProps {
 }
 
 // Ensure this matches your backend URL
-const BACKEND_URL = 'http://localhost:3001';
+const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:3001';
 
-// Helper to determine if a video format typically requires transcoding
-const isTranscodableVideoFormat = (fileName: string): boolean => {
-  const ext = fileName.split('.').pop()?.toLowerCase();
-  const transcodableExtensions = ['mkv', 'avi', 'mov', 'wmv', 'flv', 'ts', 'vob', 'mpg', 'mpeg', 'webm'];
-  return transcodableExtensions.includes(ext || '');
-};
-
-// Helper to determine if a video format is directly playable by browsers
-const isDirectlyPlayableFormat = (fileName: string): boolean => {
-  const ext = fileName.split('.').pop()?.toLowerCase();
-  const directlyPlayableExtensions = ['mp4'];
-  return directlyPlayableExtensions.includes(ext || '');
-};
-
-export default function App({ infoHash, fileIndex, fileName }: HlsPlayerProps) {
+export default function HlsPlayerComponent({ infoHash, fileIndex, fileName }: HlsPlayerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const hlsRef = useRef<Hls | null>(null);
   const [playlistUrl, setPlaylistUrl] = useState<string | null>(null);
@@ -52,9 +39,6 @@ export default function App({ infoHash, fileIndex, fileName }: HlsPlayerProps) {
   const tapTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const isDraggingRef = useRef(false);
 
-  // Memoize if transcoding is required (though not directly used in frontend logic now)
-  const requiresTranscoding = useMemo(() => isTranscodableVideoFormat(fileName), [fileName]);
-
   // 1. Effect to fetch the HLS playlist URL from the backend
   useEffect(() => {
     let isMounted = true;
@@ -62,7 +46,10 @@ export default function App({ infoHash, fileIndex, fileName }: HlsPlayerProps) {
       setError(null);
       setIsLoading(true); // Start loading indicator
       try {
-        const response = await fetch(`${BACKEND_URL}/api/hls/${infoHash}/${fileIndex}`);
+        const response = await fetch(`${BACKEND_URL}/api/hls/${infoHash}/${fileIndex}`, {
+          method: 'GET',
+          credentials:'include'
+        });
         if (!response.ok) {
           throw new Error(`Failed to fetch HLS playlist: ${response.statusText}`);
         }
@@ -95,8 +82,9 @@ export default function App({ infoHash, fileIndex, fileName }: HlsPlayerProps) {
       try {
         const durationResponse = await fetch(`${BACKEND_URL}/api/duration/${infoHash}/${fileIndex}`, {
           method: 'GET',
-          headers: { 'Accept': 'application/json' },
-        });
+          credentials: 'include' 
+        }
+      );
 
         if (!durationResponse.ok) {
           throw new Error(`HTTP ${durationResponse.status}: ${durationResponse.statusText}`);
@@ -219,7 +207,12 @@ export default function App({ infoHash, fileIndex, fileName }: HlsPlayerProps) {
       }
 
       if (Hls.isSupported()) {
-        const hls = new Hls({ debug: false }); // Set debug to false for production
+        const hls = new Hls({
+          debug: false,
+          xhrSetup: (xhr) => {
+            xhr.withCredentials = true; 
+          },
+        }); // Set debug to false for production
 
         hls.loadSource(playlistUrl);
         hls.attachMedia(video);
@@ -466,7 +459,6 @@ export default function App({ infoHash, fileIndex, fileName }: HlsPlayerProps) {
   // Handle keyboard shortcuts
   const handleKeyDown = useCallback((event: KeyboardEvent) => {
     if (!videoRef.current) return;
-    setShowControls(true);
     if (controlsTimeoutRef.current) {
       clearTimeout(controlsTimeoutRef.current);
       controlsTimeoutRef.current = null;
@@ -538,7 +530,7 @@ export default function App({ infoHash, fileIndex, fileName }: HlsPlayerProps) {
       if (videoRef.current && !videoRef.current.paused) {
         setShowControls(false);
       }
-    }, 3000);
+    }, 2000);
   }, [handleFullScreenToggle]);
 
   // 4. Effect for window/document level event listeners (e.g., fullscreen change, global mouse events for progress drag)
@@ -590,6 +582,7 @@ export default function App({ infoHash, fileIndex, fileName }: HlsPlayerProps) {
     return `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
   };
 
+
   // --- Render Logic ---
   if (error) {
     return (
@@ -602,10 +595,33 @@ export default function App({ infoHash, fileIndex, fileName }: HlsPlayerProps) {
   // Initial loading state (before playlist URL is fetched)
   if (!playlistUrl && isLoading) {
     return (
-      <div className="flex flex-col items-center justify-center h-full bg-black text-white rounded-lg">
-        <div className="animate-spin rounded-full h-20 w-20 border-t-4 border-b-4 border-blue-500"></div>
-        <p className="mt-4 text-lg font-sans">Loading HLS stream...</p>
-      </div>
+        <div className="flex flex-col items-center justify-center h-full bg-black text-white rounded-lg font-sans">
+          <div className="flex space-x-2">
+            {[`-0.3s`, `-0.15s`, `0s`].map((delay, i) => (
+              <div key={i} className="relative w-4 h-4 animate-bounce" style={{ animationDelay: delay }}>
+                {/* Animated RGB Glow */}
+                <div
+                  className="absolute inset-0 rounded-full"
+                  style={{
+                    animation: `rgbGlow 4s linear infinite`,
+                    filter: 'blur(8px)',
+                    opacity: 0.6,
+                  }}
+                />
+                {/* Dot with animated color */}
+                <div
+                  className="relative w-3 h-3 rounded-full z-10 blur-[1.5px]"
+                  style={{
+                    animation: `rgbDot 4s linear infinite`,
+                  }}
+                />
+              </div>
+            ))}
+          </div>
+          <p className="mt-4 text-lg">Loading HLS stream...</p>
+        </div>
+        
+
     );
   }
 
@@ -618,6 +634,7 @@ export default function App({ infoHash, fileIndex, fileName }: HlsPlayerProps) {
   // This allows clicks to pass through to the video or controls when controls are active.
   const isCentralButtonInteractive = isCentralButtonVisible && !showControls;
 
+  
 
   return (
     <div
@@ -643,9 +660,32 @@ export default function App({ infoHash, fileIndex, fileName }: HlsPlayerProps) {
         (videoRef.current.readyState < videoRef.current.HAVE_ENOUGH_DATA && isLoading) ||
         (videoRef.current.seeking && isLoading)
       ) && (
-        <div className="absolute inset-0 flex items-center justify-center bg-gray-900/50 z-20 pointer-events-none">
-          <div className="animate-spin rounded-full h-20 w-20 border-t-4 border-b-4 border-blue-500"></div>
+       <div className="absolute inset-0 flex items-center justify-center bg-black/60 backdrop-blur-sm z-20 pointer-events-none">
+          <div className="flex space-x-2">
+            {[`-0.3s`, `-0.15s`, `0s`].map((delay, i) => (
+              <div key={i} className="relative w-4 h-4 animate-bounce" style={{ animationDelay: delay }}>
+                {/* Animated RGB Glow */}
+                <div
+                  className="absolute inset-0 rounded-full"
+                  style={{
+                    animation: `rgbGlow 4s linear infinite`,
+                    filter: 'blur(8px)',
+                    opacity: 0.6,
+                  }}
+                />
+                {/* Dot with animated color */}
+                <div
+                  className="relative w-3 h-3 rounded-full z-10 blur-[1.5px]"
+                  style={{
+                    animation: `rgbDot 4s linear infinite`,
+                  }}
+                />
+              </div>
+            ))}
+          </div>
         </div>
+
+
       )}
 
       {/* Video Controls Container */}
@@ -657,7 +697,7 @@ export default function App({ infoHash, fileIndex, fileName }: HlsPlayerProps) {
         {/* Play/Pause Button */}
         <button
           onClick={handlePlayPause}
-          className="text-white text-2xl p-2 rounded-full hover:bg-gray-700 transition-colors"
+          className="text-white text-xl p-2 rounded-full hover:bg-white/10 transition-colors"
           aria-label={isPlaying ? 'Pause' : 'Play'}
         >
           {isPlaying ? (
@@ -674,47 +714,50 @@ export default function App({ infoHash, fileIndex, fileName }: HlsPlayerProps) {
         </button>
         <span className="text-white text-lg font-sans">{formatTime(currentTime)}</span>
 
-        {/* Progress Bar */}
+       
        {/* Progress Bar */}
         <div
           ref={progressBarRef}
-          className="flex-grow h-1 bg-gray-700/50 rounded-full cursor-pointer relative"
+          className="group flex-grow h-1 bg-gray-700/40 rounded-full cursor-pointer relative"
           onMouseDown={handleMouseDownProgressBar}
           onTouchStart={handleMouseDownProgressBar}
         >
           {/* Buffered progress */}
           <div
-            className="absolute top-0 left-0 h-full bg-gray-500/40 rounded-full transition-all"
+            className="absolute top-0 left-0 h-full bg-white/20 rounded-full transition-[width] duration-200 ease-in-out"
             style={{ width: `${(buffered / duration) * 100}%` }}
-          ></div>
+          />
 
-          {/* Current playback progress */}
+          {/* Playback progress */}
           <div
-            className="absolute top-0 left-0 h-full bg-white/80 transition-all rounded-full"
+            className="absolute top-0 left-0 h-full bg-gradient-to-r from-white via-gray-100 to-white/90 rounded-full transition-[width] duration-200 ease-in-out"
             style={{ width: `${(currentTime / duration) * 100}%` }}
-          ></div>
+          />
 
           {/* Playhead thumb */}
           <div
-            className="absolute top-1/2 -translate-y-1/2 h-3 w-3 border-2 bg-white rounded-full -ml-1.5 z-10 shadow-sm transition-all"
+            className="absolute top-1/2 -translate-y-1/2 h-3 w-3 bg-white rounded-full shadow-md -ml-1.75 z-10 
+            transition-all duration-200 ease-in-out 
+            group-hover:scale-110 hover:ring-2 hover:ring-white/40"
             style={{ left: `${(currentTime / duration) * 100}%` }}
-          ></div>
+          />
         </div>
+
         <span className="text-white text-lg font-sans">{formatTime(duration)}</span>
 
         {/* Volume Controls */}
         <div className="flex items-center space-x-2">
           <button
             onClick={(e) => { e.stopPropagation(); handleMuteToggle(); }} // Stop propagation
-            className="text-white text-2xl p-2 rounded-full hover:bg-gray-700 transition-colors"
+            className="text-white text-xl p-2 rounded-full hover:bg-white/10 transition-colors"
             aria-label={isMuted ? 'Unmute' : 'Mute'}
           >
             {isMuted || volume === 0 ? (
-              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="size-8">
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="size-7.5">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M17.25 9.75 19.5 12m0 0 2.25 2.25M19.5 12l2.25-2.25M19.5 12l-2.25 2.25m-10.5-6 4.72-4.72a.75.75 0 0 1 1.28.53v15.88a.75.75 0 0 1-1.28.53l-4.72-4.72H4.51c-.88 0-1.704-.507-1.938-1.354A9.009 9.009 0 0 1 2.25 12c0-.83.112-1.633.322-2.396C2.806 8.756 3.63 8.25 4.51 8.25H6.75Z" />
               </svg>
             ) : (
-              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="size-8">
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="size-7.5">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M19.114 5.636a9 9 0 0 1 0 12.728M16.463 8.288a5.25 5.25 0 0 1 0 7.424M6.75 8.25l4.72-4.72a.75.75 0 0 1 1.28.53v15.88a.75.75 0 0 1-1.28.53l-4.72-4.72H4.51c-.88 0-1.704-.507-1.938-1.354A9.009 9.009 0 0 1 2.25 12c0-.83.112-1.633.322-2.396C2.806 8.756 3.63 8.25 4.51 8.25H6.75Z" />
               </svg>
 
@@ -747,18 +790,18 @@ export default function App({ infoHash, fileIndex, fileName }: HlsPlayerProps) {
         />
       </div>
 
-        </div>
+      </div>
 
         {/* Subtitle / CC Button (simplified for single track) */}
         {availableSubtitles.length > 0 && (
           <button
             onClick={(e) => { e.stopPropagation(); handleToggleSubtitle(e); }} // Stop propagation
-            className={`text-white text-2xl p-2 rounded-full hover:bg-gray-700 transition-colors ${activeSubtitleTrack !== -1 ? 'text-blue-500' : ''}`}
+            className={`text-white text-xl p-2 rounded-full hover:bg-white/10 transition-colors ${activeSubtitleTrack !== -1 ? 'text-blue-500' : ''}`}
             aria-label={activeSubtitleTrack !== -1 ? 'Disable Subtitles' : 'Enable Subtitles'}
           >
             {/* CC icon */}
-            {activeSubtitleTrack !== -1 ? (<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-captions-icon lucide-captions"><rect width="18" height="14" x="3" y="5" rx="2" ry="2"/><path d="M7 15h4M15 15h2M7 11h2M13 11h4"/></svg>):(
-              <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-captions-off-icon lucide-captions-off"><path d="M10.5 5H19a2 2 0 0 1 2 2v8.5"/><path d="M17 11h-.5"/><path d="M19 19H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2"/><path d="m2 2 20 20"/><path d="M7 11h4"/><path d="M7 15h2.5"/></svg>
+            {activeSubtitleTrack !== -1 ? (<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="lucide lucide-captions-icon lucide-captions"><rect width="18" height="14" x="3" y="5" rx="2" ry="2"/><path d="M7 15h4M15 15h2M7 11h2M13 11h4"/></svg>):(
+              <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="lucide lucide-captions-off-icon lucide-captions-off"><path d="M10.5 5H19a2 2 0 0 1 2 2v8.5"/><path d="M17 11h-.5"/><path d="M19 19H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2"/><path d="m2 2 20 20"/><path d="M7 11h4"/><path d="M7 15h2.5"/></svg>
             )}
           </button>
         )}
@@ -766,16 +809,16 @@ export default function App({ infoHash, fileIndex, fileName }: HlsPlayerProps) {
         {/* Fullscreen Toggle Button */}
         <button
           onClick={(e) => handleFullScreenToggle(e)} // Pass event to stop propagation
-          className="text-white text-2xl p-2 rounded-full hover:bg-gray-700 transition-colors"
+          className="text-white text-xl p-2 rounded-full hover:bg-white/10 transition-colors"
           aria-label={isFullScreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
         >
           {isFullScreen ? (
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="size-8">
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="size-7.5">
               <path strokeLinecap="round" strokeLinejoin="round" d="M9 9V4.5M9 9H4.5M9 9 3.75 3.75M9 15v4.5M9 15H4.5M9 15l-5.25 5.25M15 9h4.5M15 9V4.5M15 9l5.25-5.25M15 15h4.5M15 15v4.5m0-4.5 5.25 5.25" />
             </svg>
 
           ) : (
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="size-8">
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="size-7.5">
               <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15" />
             </svg>
 
@@ -785,15 +828,13 @@ export default function App({ infoHash, fileIndex, fileName }: HlsPlayerProps) {
 
       {/* Large Play/Pause Button in Center */}
       <div
-        // This button is visible only when the video is paused (isCentralButtonVisible).
-        // It becomes interactive ONLY when controls are NOT visible (allowing video clicks/bottom controls otherwise).
         className={`absolute inset-0 flex items-center justify-center transition-opacity duration-300
                      ${isCentralButtonVisible ? 'opacity-100' : 'opacity-0'}
                      ${isCentralButtonInteractive ? '' : 'pointer-events-none'} z-30`}
       >
         <button
           onClick={handlePlayPause}
-          className="text-white text-6xl p-4 rounded-full bg-black/50 hover:bg-black/70 transition-colors"
+          className="text-white text-6xl p-4 rounded-full bg-black/40 hover:bg-black/70 transition-colors"
           aria-label={isPlaying ? 'Pause' : 'Play'}
         >
           {isPlaying ? (

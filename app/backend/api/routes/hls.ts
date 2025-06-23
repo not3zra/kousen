@@ -1,6 +1,9 @@
 import fs, { createReadStream, existsSync } from "fs";
 import path from "path";
 import { getTorrentFile } from "../../torrentHandler";
+import { withAuth } from '../../auth/middleware'
+import { db, activeStreams as activeStreamsTable } from "../../db";
+import { eq } from "drizzle-orm";
 
 const activeStreams = new Map<string, Promise<void>>();
 const runningFFmpegProcesses = new Map<string, ReturnType<typeof Bun.spawn>>();
@@ -139,8 +142,8 @@ async function createMasterPlaylistWithSubtitles(outputDir: string, subtitleTrac
   const masterPlaylistPath = path.join(outputDir, "master.m3u8");
   
   let masterContent = `#EXTM3U
-#EXT-X-VERSION:6
-`;
+                        #EXT-X-VERSION:6
+                        `;
 
   // Add subtitle media declarations
   for (const track of subtitleTracks) {
@@ -160,22 +163,25 @@ index.m3u8
 
 export async function handleHLSRequest(request: Request): Promise<Response> {
   try {
+    const auth = await withAuth(request);
+    if (auth instanceof Response) return auth;
+    const { userId } = auth;
+
     const url = new URL(request.url);
     const [, , , infoHash, fileIndex, fileName] = url.pathname.split("/");
-
     if (!infoHash || !fileIndex) {
       return new Response("Missing infoHash or fileIndex", { status: 400 });
     }
 
+    const streamKey = infoHash + fileIndex;
     const basePath = path.join("C:/tmp/hls", infoHash, fileIndex);
 
-    // Handle file requests (segments, playlists, and subtitles)
+    // ✅ Handle segment/subtitle/playlist file requests
     if (fileName) {
       const filePath = path.join(basePath, fileName);
 
       if (existsSync(filePath)) {
-        // Check if subtitle playlist files have content
-        if (fileName.endsWith('_vtt.m3u8')) {
+        if (fileName.endsWith("_vtt.m3u8")) {
           const stats = await fs.promises.stat(filePath);
           if (stats.size === 0) {
             return new Response("Subtitle playlist not ready", { status: 404 });
@@ -192,102 +198,118 @@ export async function handleHLSRequest(request: Request): Promise<Response> {
         });
 
         const contentType = getContentType(fileName);
-        const headers: Record<string, string> = {
-          "Content-Type": contentType,
-          "Cache-Control": fileName.endsWith(".m3u8") 
-            ? "no-cache, no-store, must-revalidate" 
-            : fileName.endsWith(".vtt")
-            ? "public, max-age=3600"
-            : "public, max-age=86400",
-          "Access-Control-Allow-Origin": "*",
-          "Access-Control-Allow-Headers": "Content-Type",
-        };
-
-        return new Response(webStream, { headers });
+        return new Response(webStream, {
+          headers: {
+            "Content-Type": contentType,
+            "Cache-Control": fileName.endsWith(".m3u8")
+              ? "no-cache, no-store, must-revalidate"
+              : fileName.endsWith(".vtt")
+              ? "public, max-age=3600"
+              : "public, max-age=86400",
+            "Access-Control-Allow-Origin": "*",
+            "Access-Control-Allow-Headers": "Content-Type",
+          },
+        });
       } else {
         return new Response("File not found or not ready", { status: 404 });
       }
     }
 
-    // Handle stream initialization
-    console.log(`[handleHLSRequest] Starting stream for ${infoHash} index ${fileIndex}`);
+    // ✅ Enforce one active stream per user
+    const existing = await db
+      .select()
+      .from(activeStreamsTable)
+      .where(eq(activeStreamsTable.userId, userId))
+      .get();
 
-    const streamKey = infoHash + fileIndex;
-    if (!activeStreams.has(streamKey)) {
-      const streamPromise = startFFmpegHLS(infoHash, Number(fileIndex), basePath);
-      activeStreams.set(streamKey, streamPromise);
-      
-      setTimeout(() => {
-        activeStreams.delete(streamKey);
-      }, 300000);
+    if (existing) {
+      const currentKey = existing.streamKey;
+      if (currentKey !== streamKey) {
+        // Stop old process
+        const oldProcess = runningFFmpegProcesses.get(currentKey);
+        if (oldProcess) {
+          oldProcess.kill("SIGTERM");
+          runningFFmpegProcesses.delete(currentKey);
+        }
+        activeStreams.delete(currentKey);
+
+        await db
+          .delete(activeStreamsTable)
+          .where(eq(activeStreamsTable.userId, userId))
+          .run();
+      } else {
+        // Same stream: no action needed
+        console.log(`[HLS] Same stream requested again for ${userId}`);
+      }
     }
 
-    // Wait for initial playlist
+    // ✅ Start new stream if not already running
+    if (!activeStreams.has(streamKey)) {
+      const streamPromise = startFFmpegHLS(infoHash, Number(fileIndex), basePath, (proc) => {
+        runningFFmpegProcesses.set(streamKey, proc);
+      });
+
+      activeStreams.set(streamKey, streamPromise);
+
+      await db.insert(activeStreamsTable).values({
+        userId,
+        streamKey,
+        startedAt: Date.now(),
+      });
+
+      setTimeout(() => {
+        activeStreams.delete(streamKey);
+        runningFFmpegProcesses.delete(streamKey);
+        db.delete(activeStreamsTable).where(eq(activeStreamsTable.userId, userId)).run();
+      }, 3 * 60 * 60 * 1000); // Auto cleanup after 3 hours
+    }
+
+    // ✅ Wait for index.m3u8 to appear
     const playlistPath = path.join(basePath, "index.m3u8");
     await waitForFile(playlistPath, 60000);
 
-    // Check for subtitle playlist files and build track list
+    // ✅ Handle subtitles
     const subtitleTracks: SubtitleTrack[] = [];
-
     try {
       const files = await fs.promises.readdir(basePath);
-      
-      // Look for subtitle playlist files (index_vtt.m3u8, index0_vtt.m3u8, etc.)
-      const subtitlePlaylistFiles = files.filter(f => f.endsWith('_vtt.m3u8'))
-        .sort();
-      
-      console.log(`[handleHLSRequest] Found subtitle playlist files: ${subtitlePlaylistFiles.join(', ')}`);
-      
+      const subtitlePlaylistFiles = files.filter((f) => f.endsWith("_vtt.m3u8")).sort();
+
       for (const file of subtitlePlaylistFiles) {
-        const filePath = path.join(basePath, file);
-        
-        try {
-          const stats = await fs.promises.stat(filePath);
-          if (stats.size > 0) {
-            // Extract index from filename (index_vtt.m3u8 -> 0, index0_vtt.m3u8 -> 0, index1_vtt.m3u8 -> 1, etc.)
-            let index = 0;
-            const indexMatch = file.match(/^index(\d+)_vtt\.m3u8$/);
-            if (indexMatch) {
-              index = parseInt(indexMatch[1]!);
-            } else if (file === 'index_vtt.m3u8') {
-              index = 0; // Main subtitle track
-            }
-            
-            subtitleTracks.push({
-              index,
-              language: 'und',
-              title: index === 0 ? 'Subtitles' : `Subtitle ${index + 1}`,
-              codec: 'webvtt',
-              fileName: file, // This is the playlist file, not individual VTT segments
-              url: `http://localhost:3001/api/hls/${infoHash}/${fileIndex}/${file}`
-            });
-          }
-        } catch (statError) {
-          console.warn(`[handleHLSRequest] Could not stat subtitle playlist ${file}:`, statError);
+        const stats = await fs.promises.stat(path.join(basePath, file));
+        if (stats.size > 0) {
+          const match = file.match(/^index(\d+)?_vtt\.m3u8$/);
+          const index = match ? parseInt(match[1] || "0") : 0;
+          subtitleTracks.push({
+            index,
+            title: index === 0 ? "Subtitles" : `Subtitle ${index + 1}`,
+            codec: "webvtt",
+            language: "und",
+            fileName: file,
+            url: `http://localhost:3001/api/hls/${infoHash}/${fileIndex}/${file}`,
+          });
         }
       }
 
-      console.log(`[handleHLSRequest] Created ${subtitleTracks.length} subtitle tracks`);
-
-      // Create master playlist with subtitle references
-      await createMasterPlaylistWithSubtitles(basePath, subtitleTracks);
-      
-    } catch (error) {
-      console.error("[handleHLSRequest] Error checking subtitle files:", error);
+      if (subtitleTracks.length > 0) {
+        await createMasterPlaylistWithSubtitles(basePath, subtitleTracks);
+      }
+    } catch (err) {
+      console.warn("[HLS] Subtitle check error:", err);
     }
 
     return new Response(
       JSON.stringify({
-        playlistUrl: subtitleTracks.length > 0 
-          ? `http://localhost:3001/api/hls/${infoHash}/${fileIndex}/master.m3u8`
-          : `http://localhost:3001/api/hls/${infoHash}/${fileIndex}/index.m3u8`,
-        segmentDuration: HLS_CONFIG.segmentDuration,
-        targetLatency: HLS_CONFIG.targetLatency,
+        playlistUrl:
+          subtitleTracks.length > 0
+            ? `http://localhost:3001/api/hls/${infoHash}/${fileIndex}/master.m3u8`
+            : `http://localhost:3001/api/hls/${infoHash}/${fileIndex}/index.m3u8`,
+        segmentDuration: 4,
+        targetLatency: 6,
         subtitles: subtitleTracks,
       }),
       {
         status: 200,
-        headers: { 
+        headers: {
           "Content-Type": "application/json",
           "Access-Control-Allow-Origin": "*",
         },
@@ -301,7 +323,12 @@ export async function handleHLSRequest(request: Request): Promise<Response> {
   }
 }
 
-async function startFFmpegHLS(infoHash: string, fileIndex: number, outputDir: string): Promise<void> {
+async function startFFmpegHLS(
+  infoHash: string,
+  fileIndex: number,
+  outputDir: string,
+  onStart?: (proc: ReturnType<typeof Bun.spawn>) => void
+): Promise<void>  {
   console.log(`[startFFmpegHLS] Creating output directory: ${outputDir}`);
   await fs.promises.mkdir(outputDir, { recursive: true });
 
@@ -420,12 +447,13 @@ async function pipeToSink(readStream: import("stream").Readable, sink: Bun.FileS
         lastLogTime = now;
       }
       
-      const writePromise = sink.write(chunk);
-      writePromise.catch((e) => {
+      try {
+        sink.write(chunk);
+      } catch (e) {
         console.error("[pipeToSink] Error writing to sink:", e);
         readStream.pause();
         reject(e);
-      });
+      }
     });
     
     readStream.on("end", () => {
@@ -485,7 +513,7 @@ function getContentType(fileName: string): string {
   return "application/octet-stream";
 }
 
-export function stopHLSStream(infoHash: string, fileIndex: number) {
+export async function stopHLSStream(infoHash: string, fileIndex: number) {
   const streamKey = infoHash + fileIndex;
   const process = runningFFmpegProcesses.get(streamKey);
   

@@ -1,4 +1,5 @@
 import { addTorrent, getTorrentInfo, getAllTorrentInfo, torrentEvents } from '../../torrentHandler';
+import { withAuth } from '../../auth/middleware'
 
 
 const BASE_PATH = "/api/torrent";

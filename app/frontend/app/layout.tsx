@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Questrial } from "next/font/google";
+import HeaderWrapper from "@/components/HeaderWrapper"; 
 import "./globals.css";
 
 const outfit = Questrial({
@@ -24,6 +25,7 @@ export default function RootLayout({
       <body
         className={`${outfit.variable} font-sans antialiased`}
       >
+        <HeaderWrapper/>
         {children}
       </body>
     </html>

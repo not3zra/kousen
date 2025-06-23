@@ -1,28 +1,24 @@
-// src/index.ts
-
 /// <reference types="bun-types" />
 
-// Import the torrent routes handler
 import { handleTorrentRequest } from './api/routes/torrent';
-// Import the stream routes handler
-import { handleStreamRequest } from './api/routes/stream';
-// Import the captions routes handler
-import { handleCaptionsRequest } from './api/routes/captions';
 
-import { handleTranscodeRequest } from './api/routes/transcode' // Corrected import name
+import { handleStreamRequest } from './api/routes/stream';
+
+import { handleAuthRequest} from './api/routes/auth'
+
+import { handleTranscodeRequest } from './api/routes/transcode' 
+
+import { handleCaptionsRequest } from './api/routes/captions'
 
 import { handleDurationRequest } from './api/routes/duration';
 
-import {handleHLSRequest} from './api/routes/hls';
+import { handleHLSRequest } from './api/routes/hls';
 
-
-// Define the port the server will listen on
-const PORT = process.env.PORT || 3001; // Use environment variable or default to 3001
+const PORT = Bun.env.PORT || "3001"; 
 
 console.log(`Bun backend server starting on port ${PORT}`);
 
-// Define allowed origin for CORS (needed for OPTIONS preflight and actual responses)
-const ALLOWED_ORIGIN = 'http://localhost:3000';
+const ALLOWED_ORIGIN = Bun.env.FRONTEND_URL || "http://localhost:3000";
 
 const server = Bun.serve({
     port: PORT,
@@ -35,15 +31,15 @@ const server = Bun.serve({
         console.log(`Received request: ${method} ${path}`);
 
         // --- CORS Preflight (OPTIONS) Handling ---
-        // Browsers send an OPTIONS request before the actual request for cross-origin requests
         if (method === 'OPTIONS') {
             return new Response(null, {
-                status: 204, // No Content
+                status: 204, 
                 headers: {
                     'Access-Control-Allow-Origin': ALLOWED_ORIGIN,
-                    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS, HEAD', // Ensure all methods your API uses are listed
-                    'Access-Control-Allow-Headers': 'Content-Type, Range', // Ensure all headers your API uses are listed (Range for streaming)
-                    'Access-Control-Max-Age': '86400', // Cache preflight response for 24 hours
+                    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS, HEAD',
+                    'Access-Control-Allow-Headers': 'Authorization, Content-Type, Range, Cookie, Accept', 
+                    'Access-Control-Max-Age': '86400',
+                    'Access-Control-Allow-Credentials': 'true', 
                 },
             });
         }
@@ -60,8 +56,7 @@ const server = Bun.serve({
         else if (path.startsWith('/api/stream')) { // Use else if for proper routing order
             response = await handleStreamRequest(req);
         }
-        // NEW: Route for captions
-        else if (path.startsWith('/api/captions')) { // Ensure this block is present
+        else if(path.startsWith('/api/captions')){
             response = await handleCaptionsRequest(req);
         }
         // Route for MP4 transcoding
@@ -74,6 +69,9 @@ const server = Bun.serve({
         else if (path.startsWith('/api/hls')){
             response = await handleHLSRequest(req);
         }
+        else if (path.startsWith('/api/auth')){
+            response = await handleAuthRequest(req);
+        }
         else if (path === '/') {
             response = new Response("The home page works lol", { status: 200 });
         } else {
@@ -81,6 +79,7 @@ const server = Bun.serve({
         }
 
         response.headers.set('Access-Control-Allow-Origin', ALLOWED_ORIGIN);
+        response.headers.set('Access-Control-Allow-Credentials','true');
 
         return response;
     },
@@ -94,7 +93,6 @@ const server = Bun.serve({
     idleTimeout: 60, 
 });
 
-// IMPORTANT: Add global error handlers to catch unhandled exceptions and promise rejections
 process.on('unhandledRejection', (reason, promise) => {
     console.error('CRITICAL ERROR: Unhandled Rejection at:', promise, 'reason:', reason);
     // Log the error and consider if you want to exit the process or try to recover.

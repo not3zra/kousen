@@ -18,24 +18,35 @@ const SubtitleSelector: React.FC<SubtitleSelectorProps> = ({
   }
 
   return (
-    <div className="bg-gray-50 p-4 rounded-lg border border-gray-200 shadow-inner">
-      <h3 className="text-lg font-semibold text-gray-800 mb-3">Select Subtitle</h3>
-      <div className="space-y-2 max-h-48 overflow-y-auto pr-2"> {/* Added max-height and overflow for scroll */}
-        {subtitleFiles.map((file, index) => (
-          <button
+    // Outer container matching FileSelector's general text style and dark theme context
+    <div className="text-sm text-white font-sans">
+      <h3 className="text-base font-semibold text-white mb-3">Select Subtitle</h3>
+      <ul
+        className="space-y-1 max-h-40 overflow-y-auto pr-2 scrollbar-thin scrollbar-thumb-white/20 scrollbar-track-transparent"
+        role="menu"
+        aria-label="Select subtitle file"
+      >
+        {subtitleFiles.map((file) => (
+          <li
             key={file.originalIndex} // Use originalIndex as key for stability
             onClick={() => onSelect(file, file.originalIndex)}
-            className={`w-full text-left py-2 px-3 rounded-md transition-colors duration-200
+            className={`w-full text-left py-2 px-3 rounded-lg transition-colors duration-200 cursor-pointer truncate
               ${file.originalIndex === selectedFileIndex
-                ? 'bg-blue-500 text-white shadow-md'
-                : 'bg-white text-gray-700 hover:bg-gray-100'
+                ? 'bg-white/15' // A slightly more opaque white tint for selected, matching the translucent theme
+                : 'bg-white/5 hover:bg-white/10' // Match FileSelector's item background and hover
               }`}
+            tabIndex={0} // Make list items focusable for keyboard navigation
+            role="menuitem"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                onSelect(file, file.originalIndex);
+              }
+            }}
           >
             <span className="font-medium">{file.name}</span>
-            {/* You could add file size or other info here if desired */}
-          </button>
+          </li>
         ))}
-      </div>
+      </ul>
     </div>
   );
 };
