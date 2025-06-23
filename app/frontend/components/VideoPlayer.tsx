@@ -102,6 +102,7 @@ export default function VideoPlayer({
         const durationResponse = await fetch(`${BACKEND_URL}/api/duration/${infoHash}/${fileIndex}`, {
           method: 'GET',
           headers: { 'Accept': 'application/json' },
+          credentials: 'include'
         });
 
         if (!durationResponse.ok) {

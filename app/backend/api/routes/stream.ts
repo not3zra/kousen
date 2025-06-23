@@ -1,6 +1,7 @@
 import { getTorrentInfo, getTorrentFile, activeEngines } from '../../torrentHandler';
 import path from 'path';
 import { Readable } from 'stream';
+import { withAuth } from '../../auth/middleware';
 
 const BASE_PATH = '/api/stream';
 
@@ -19,6 +20,9 @@ function hasEnoughSegments(arr: string[]): arr is [string, string, string, strin
  * @returns A Promise resolving to a Response object.
  */
 export async function handleStreamRequest(req: Request): Promise<Response> {
+    const auth = await withAuth(req);
+    if (auth instanceof Response) return auth;
+    const { userId } = auth;
     const url = new URL(req.url);
     const pathSegments = url.pathname.split('/').filter(segment => segment !== '');
 

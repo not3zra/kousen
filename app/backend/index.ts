@@ -60,9 +60,9 @@ const server = Bun.serve({
             response = await handleCaptionsRequest(req);
         }
         // Route for MP4 transcoding
-        else if (path.startsWith('/api/transcode')){ 
-            response = await handleTranscodeRequest(req);
-        }
+        // else if (path.startsWith('/api/transcode')){ 
+        //     response = await handleTranscodeRequest(req);
+        // }
         else if (path.startsWith('/api/duration')){
             response = await handleDurationRequest(req);
         }
