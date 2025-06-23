@@ -1,1 +1,20 @@
-node_modules
+# Node
+node_modules/
+*.log
+
+# Bun
+.bun/
+
+# Environment files
+.env
+.env.*    
+
+# SQLite DB
+*.sqlite
+
+# OS/System files
+.DS_Store
+Thumbs.db
+
+.vscode/
+
