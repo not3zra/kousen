@@ -2,6 +2,7 @@
 'use client'; // This is a Client Component
 
 import React, { useRef, useState, useEffect, useCallback, useMemo } from 'react';
+import { useVideoProgress } from '@/hooks/useVideoProgress';
 // Assuming TorrentFile type is defined here or imported
 // For this example, I'll define a dummy type if not provided to make it runnable
 type TorrentFile = {
@@ -36,6 +37,7 @@ export default function VideoPlayer({
   const progressBarRef = useRef<HTMLDivElement>(null);
   const playerWrapperRef = useRef<HTMLDivElement>(null);
   
+  useVideoProgress(videoRef, infoHash, fileIndex);  
   const [isPlaying, setIsPlaying] = useState(false);
   const [isInitialLoading, setIsInitialLoading] = useState(true); // NEW: State for initial loading screen
   const [isBuffering, setIsBuffering] = useState(false); 
@@ -64,7 +66,7 @@ export default function VideoPlayer({
   const doubleActionPreventedPlayPauseRef = useRef<boolean>(false); // Flag to prevent play/pause on double click/tap
 
   // Determine if transcoding is needed for this file
-  const requiresTranscoding = useMemo(() => isTranscodableVideoFormat(fileName), [allTorrentFiles, fileName]);
+  const requiresTranscoding = useMemo(() => isTranscodableVideoFormat(fileName), [fileName]);
 
   // Stream URL based on file type
   const streamURL = useMemo(() => {
@@ -90,6 +92,27 @@ export default function VideoPlayer({
         }]
       : [];
   }, [selectedSubtitleFileIndex, infoHash, srtSubtitleFiles]);
+
+
+  useEffect(() => {
+    const fetchResumePoint = async () => {
+      try {
+        const res = await fetch(`${BACKEND_URL}/api/continue/${infoHash}/${fileIndex}`, {
+          credentials: "include",
+        });
+        const data = await res.json();
+        const resumeTime =  data?.[0]?.lastPosition ?? 0;
+        if (videoRef.current && typeof resumeTime === "number") {
+          videoRef.current.currentTime = resumeTime;
+        }
+        console.log(`The resume time is: ${ data?.[0]?.lastPosition ?? 0}`)
+      } catch (err) {
+        console.warn("Failed to fetch resume point", err);
+      }
+    };
+
+    fetchResumePoint();
+  }, [infoHash, fileIndex]);
 
 
   // Fetch duration from endpoint ONLY if transcoding is required
@@ -404,7 +427,7 @@ export default function VideoPlayer({
       // Double tap detected
       event.preventDefault(); // Prevent default browser behavior (e.g., zoom)
       doubleActionPreventedPlayPauseRef.current = true; // Signal to prevent play/pause
-      handleFullScreenToggle(event); 
+      handleFullScreenToggle(event as never); 
       lastTapTimeRef.current = 0; // Reset for next tap
       // Reset the flag after a short delay, similar to double click handling
       setTimeout(() => {

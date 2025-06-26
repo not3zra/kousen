@@ -4,9 +4,12 @@ import { getTorrentFile } from "../../torrentHandler";
 import { withAuth } from '../../auth/middleware'
 import { db, activeStreams as activeStreamsTable } from "../../db";
 import { eq } from "drizzle-orm";
+import { saveTorrentEntry } from '../../utils/saveTorrentToDB'
 
 const activeStreams = new Map<string, Promise<void>>();
 const runningFFmpegProcesses = new Map<string, ReturnType<typeof Bun.spawn>>();
+const pendingUserStreams = new Map<string, Promise<void>>();
+
 
 const HLS_CONFIG = {
   segmentDuration: 4,
@@ -215,6 +218,17 @@ export async function handleHLSRequest(request: Request): Promise<Response> {
       }
     }
 
+    // ✅ Wait for any pending stream operations for this user to complete
+    const existingPendingPromise = pendingUserStreams.get(userId);
+    if (existingPendingPromise) {
+      try {
+        await existingPendingPromise;
+      } catch (error) {
+        // Previous operation failed, continue with current request
+        console.log(`[HLS] Previous pending operation failed for user ${userId}, continuing`);
+      }
+    }
+
     // ✅ Enforce one active stream per user
     const existing = await db
       .select()
@@ -243,25 +257,70 @@ export async function handleHLSRequest(request: Request): Promise<Response> {
       }
     }
 
-    // ✅ Start new stream if not already running
+    // ✅ Start new stream if not already running (RACE CONDITION FIX)
+    let streamPromise = activeStreams.get(streamKey);
+    
     if (!activeStreams.has(streamKey)) {
-      const streamPromise = startFFmpegHLS(infoHash, Number(fileIndex), basePath, (proc) => {
-        runningFFmpegProcesses.set(streamKey, proc);
-      });
+    const userStreamPromise = (async () => {
+      try {
+        console.log(`[HLS] Starting FFmpeg process for ${streamKey}`);
 
-      activeStreams.set(streamKey, streamPromise);
+        // Insert DB record early to lock
+        try {
+          await db.insert(activeStreamsTable).values({
+            userId,
+            streamKey,
+            startedAt: Date.now(),
+          });
+        } catch (err: any) {
+          if (err?.code === "SQLITE_CONSTRAINT_PRIMARYKEY") {
+            console.warn(`[HLS] Duplicate active stream for user ${userId}, skipping insert`);
+          } else {
+            throw err;
+          }
+        }
 
-      await db.insert(activeStreamsTable).values({
-        userId,
-        streamKey,
-        startedAt: Date.now(),
-      });
+        const ffmpegPromise = startFFmpegHLS(infoHash, Number(fileIndex), basePath, (proc) => {
+          runningFFmpegProcesses.set(streamKey, proc);
+        });
 
-      setTimeout(() => {
+        activeStreams.set(streamKey, ffmpegPromise);
+        await ffmpegPromise;
+
+        await waitForFile(path.join(basePath, "index.m3u8"), 60000);
+
+        // Auto cleanup
+        setTimeout(() => {
+          activeStreams.delete(streamKey);
+          runningFFmpegProcesses.delete(streamKey);
+          db.delete(activeStreamsTable).where(eq(activeStreamsTable.userId, userId)).run();
+        }, 3 * 60 * 60 * 1000);
+      } catch (error) {
         activeStreams.delete(streamKey);
+        const proc = runningFFmpegProcesses.get(streamKey);
+        if (proc) proc.kill("SIGTERM");
         runningFFmpegProcesses.delete(streamKey);
-        db.delete(activeStreamsTable).where(eq(activeStreamsTable.userId, userId)).run();
-      }, 3 * 60 * 60 * 1000); // Auto cleanup after 3 hours
+        await db.delete(activeStreamsTable).where(eq(activeStreamsTable.userId, userId)).run();
+        throw error;
+      } finally {
+        pendingUserStreams.delete(userId);
+      }
+    })();
+
+    pendingUserStreams.set(userId, userStreamPromise);
+    activeStreams.set(streamKey, userStreamPromise);
+    streamPromise = userStreamPromise;
+
+    }
+
+    // Wait for the FFmpeg process to start (either from this request or a concurrent one)
+    try {
+      await streamPromise;
+    } catch (error) {
+      console.error(`[HLS] Failed to start stream ${streamKey}:`, error);
+      return new Response("Failed to start stream: " + (error as Error).message, {
+        status: 500,
+      });
     }
 
     // ✅ Wait for index.m3u8 to appear
@@ -296,6 +355,8 @@ export async function handleHLSRequest(request: Request): Promise<Response> {
     } catch (err) {
       console.warn("[HLS] Subtitle check error:", err);
     }
+
+    await saveTorrentEntry(userId, infoHash, fileIndex);
 
     return new Response(
       JSON.stringify({
@@ -522,6 +583,7 @@ export async function stopHLSStream(infoHash: string, fileIndex: number) {
     process.kill();
     runningFFmpegProcesses.delete(streamKey);
     activeStreams.delete(streamKey);
+
   }
 }
 

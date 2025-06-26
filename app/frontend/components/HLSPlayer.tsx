@@ -2,6 +2,7 @@
 
 import React, { useRef, useEffect, useState, useCallback} from 'react';
 import Hls from 'hls.js';
+import { useVideoProgress } from '@/hooks/useVideoProgress';
 
 
 interface HlsPlayerProps {
@@ -38,6 +39,12 @@ export default function HlsPlayerComponent({ infoHash, fileIndex, fileName }: Hl
   const lastTapTimeRef = useRef<number>(0);
   const tapTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const isDraggingRef = useRef(false);
+
+  useVideoProgress(videoRef, infoHash, fileIndex);
+  const lastSavedTimeRef = useRef(0);
+  const cleanupProgressListenerRef = useRef<() => void>(()=>{});
+
+
 
   // 1. Effect to fetch the HLS playlist URL from the backend
   useEffect(() => {
@@ -217,10 +224,83 @@ export default function HlsPlayerComponent({ infoHash, fileIndex, fileName }: Hl
         hls.loadSource(playlistUrl);
         hls.attachMedia(video);
 
-        hls.on(Hls.Events.MANIFEST_PARSED, function() {
-          // Do not call video.play() here to avoid autoplay prevention errors.
-          // Playback should be initiated by a user gesture (click on video or play button).
+        hls.on(Hls.Events.MANIFEST_PARSED, async () => {
+          try {
+            const res = await fetch(`${BACKEND_URL}/api/continue/${infoHash}/${fileIndex}`, {
+              credentials: 'include',
+            });
+
+            if (!res.ok) return;
+            const data = await res.json();
+            const resumeTime = data?.[0]?.lastPosition;
+
+            if (resumeTime && videoRef.current) {
+              console.log("[HLS Resume] Resume time fetched:", resumeTime);
+              const video = videoRef.current;
+
+              // Wait for metadata to be loaded
+              if (video.readyState < 1) {
+                console.log("[HLS Resume] Waiting for loadedmetadata...");
+                await new Promise<void>((resolve) => {
+                  const onLoadedMetadata = () => {
+                    video.removeEventListener("loadedmetadata", onLoadedMetadata);
+                    resolve();
+                  };
+                  video.addEventListener("loadedmetadata", onLoadedMetadata);
+                });
+              }
+
+              // Check if resume time is within current HLS buffer
+              const buffered = video.buffered;
+              let canResume = false;
+              for (let i = 0; i < buffered.length; i++) {
+                if (resumeTime >= buffered.start(i) && resumeTime <= buffered.end(i)) {
+                  canResume = true;
+                  break;
+                }
+              }
+
+              if (canResume) {
+                video.currentTime = resumeTime;
+                console.log("[HLS Resume] Resumed to:", video.currentTime);
+              } else {
+                console.warn("[HLS Resume] Resume time not in buffer, skipping resume.");
+              }
+            }
+
+            // Add progress tracking listener
+            const handleTimeUpdate = () => {
+              const currentTime = Math.floor(videoRef.current!.currentTime);
+              const now = Date.now();
+
+              if (currentTime > 10 && now - lastSavedTimeRef.current > 10000) {
+                fetch(`${BACKEND_URL}/api/progress`, {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    infoHash,
+                    fileIndex,
+                    position: currentTime,
+                  }),
+                  credentials: 'include',
+                });
+                lastSavedTimeRef.current = now;
+              }
+            };
+
+            videoRef.current?.addEventListener("timeupdate", handleTimeUpdate);
+            cleanupProgressListenerRef.current = () => {
+              videoRef.current?.removeEventListener("timeupdate", handleTimeUpdate);
+            };
+          } catch (err) {
+            console.warn("[HLS Resume] Failed to resume:", err);
+          }
         });
+
+
+
+
+
 
         hls.on(Hls.Events.ERROR, function(event, data) {
           console.error("[HLS Player] HLS.js Error:", data);
@@ -286,6 +366,7 @@ export default function HlsPlayerComponent({ infoHash, fileIndex, fileName }: Hl
       if (hlsRef.current) {
         hlsRef.current.destroy();
         hlsRef.current = null;
+        cleanupProgressListenerRef.current?.();
       }
       if (video) {
         video.removeEventListener('play', onPlay);
@@ -303,7 +384,7 @@ export default function HlsPlayerComponent({ infoHash, fileIndex, fileName }: Hl
         video.removeEventListener('stalled', _handleStalled);
       }
     };
-  }, [playlistUrl, duration]);
+  }, [playlistUrl, duration, fileIndex, infoHash]);
 
   // Callback for clicking on the video itself to toggle play/pause
   const handleVideoClick = useCallback(() => {

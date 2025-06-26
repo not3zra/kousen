@@ -2,6 +2,8 @@ import { getTorrentInfo, getTorrentFile, activeEngines } from '../../torrentHand
 import path from 'path';
 import { Readable } from 'stream';
 import { withAuth } from '../../auth/middleware';
+import { torrents as TorrentsTable } from '../../db';
+import { saveTorrentEntry } from '../../utils/saveTorrentToDB';
 
 const BASE_PATH = '/api/stream';
 
@@ -146,6 +148,8 @@ export async function handleStreamRequest(req: Request): Promise<Response> {
             });
             status = 200;
         }
+
+        await saveTorrentEntry(userId, infoHash, String(fileIndex));
 
         return new Response(fileStream as any, { status, headers });
     }

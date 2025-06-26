@@ -14,6 +14,10 @@ import { handleDurationRequest } from './api/routes/duration';
 
 import { handleHLSRequest } from './api/routes/hls';
 
+import { handleProgressRequest } from './api/routes/progress'
+
+import { handleContinueRequest } from './api/routes/continue'
+
 const PORT = Bun.env.PORT || "3001"; 
 
 console.log(`Bun backend server starting on port ${PORT}`);
@@ -71,6 +75,12 @@ const server = Bun.serve({
         }
         else if (path.startsWith('/api/auth')){
             response = await handleAuthRequest(req);
+        }
+        else if (path.startsWith('/api/progress')){
+            response = await handleProgressRequest(req);
+        }
+        else if (path.startsWith('/api/continue')){
+            response = await handleContinueRequest(req);
         }
         else if (path === '/') {
             response = new Response("The home page works lol", { status: 200 });

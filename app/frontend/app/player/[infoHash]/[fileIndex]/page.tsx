@@ -24,6 +24,8 @@ function Stream() {
   const [selectedFile, setSelectedFile] = useState<TorrentFile | null>(null);
 //   const [showDetails, setShowDetails] = useState<boolean>(false);
   const [showFileSelector, setShowFileSelector] = useState<boolean>(false);
+  const [switchingFile, setSwitchingFile] = useState(false);
+
 
   
 
@@ -47,8 +49,10 @@ function Stream() {
             setSelectedFile(file);
             if (fileIndex === undefined || fileIndex !== file.originalIndex) {
               router.replace(`/player/${infoHash}/${file.originalIndex}`);
+              setSwitchingFile(false);
             }
           }
+          setSwitchingFile(false);
         }
       } catch (error) {
         setError(
@@ -111,6 +115,14 @@ function Stream() {
     );
   }
 
+  if (switchingFile) {
+  return (
+    <div className="flex h-screen items-center justify-center bg-black text-white text-xl font-semibold font-sans">
+      Switching file...
+    </div>
+  );
+}
+
   return (
   <main className="relative h-screen bg-black overflow-hidden">
       {selectedFile && (
@@ -172,8 +184,9 @@ function Stream() {
         <FileSelector
           files={torrentInfo.files}
           onSelect={(file) => {
-            setSelectedFile(file);
             setShowFileSelector(false);
+            router.replace(`/player/${infoHash}/${file.originalIndex}`);
+            setSelectedFile(file)
           }}
         />
       </div>
