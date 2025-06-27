@@ -3,6 +3,7 @@
 import React, { useRef, useEffect, useState, useCallback} from 'react';
 import Hls from 'hls.js';
 import { useVideoProgress } from '@/hooks/useVideoProgress';
+import { formatTime } from '@/lib/utils';
 
 
 interface HlsPlayerProps {
@@ -654,15 +655,6 @@ export default function HlsPlayerComponent({ infoHash, fileIndex, fileName }: Hl
       }
     };
   }, [handleKeyDown, handleMouseMove, handleMouseLeave, handleTouchStart, handleSeek]);
-
-  // Helper function to format time (e.g., 00:00)
-  const formatTime = (timeInSeconds: number): string => {
-    if (isNaN(timeInSeconds) || timeInSeconds < 0 || !isFinite(timeInSeconds)) return '00:00';
-    const minutes = Math.floor(timeInSeconds / 60);
-    const seconds = Math.floor(timeInSeconds % 60);
-    return `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
-  };
-
 
   // --- Render Logic ---
   if (error) {
