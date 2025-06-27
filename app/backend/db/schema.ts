@@ -11,6 +11,7 @@ export const torrents = sqliteTable("torrents", {
   userId: text("user_id").notNull().references(() => users.id),
   infoHash: text("info_hash").notNull(),
   fileIndex: text("file_index").notNull(),
+  fileName: text("file_name").notNull(),
   lastPosition: integer("last_position"),
   lastWatched: integer("last_watched"),
 });

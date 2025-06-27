@@ -18,6 +18,7 @@ db.run(`
     user_id TEXT NOT NULL,
     info_hash TEXT NOT NULL,
     file_index TEXT NOT NULL,
+    file_name TEXT NOT NULL,
     last_position INTEGER,
     last_watched INTEGER,
     FOREIGN KEY(user_id) REFERENCES users(id)
