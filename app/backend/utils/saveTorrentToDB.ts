@@ -3,7 +3,7 @@ import { db } from "../db"; // your Drizzle DB instance
 import { and, eq } from "drizzle-orm";
 
 // Upsert torrent entry (one per user + file combo)
-export async function saveTorrentEntry(userId: string, infoHash: string, fileIndex: string) {
+export async function saveTorrentEntry(userId: string, infoHash: string, fileIndex: string, fileName: string | undefined) {
   try {
     const existing = await db
     .select()
@@ -23,6 +23,7 @@ export async function saveTorrentEntry(userId: string, infoHash: string, fileInd
         userId,
         infoHash,
         fileIndex: fileIndex.toString(),
+        fileName: fileName!.toString(),
         lastPosition: 0,
         lastWatched: Date.now(),
       });

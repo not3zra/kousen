@@ -19,3 +19,13 @@ export interface TorrentInfo {
   error?: string;
   downloadPath?: string;
 }
+
+export type TorrentHistoryEntry = {
+  id: string;
+  userId: string;
+  infoHash: string;
+  fileIndex: string;
+  lastPosition: number;
+  lastWatched: number;
+  fileName: string;
+};

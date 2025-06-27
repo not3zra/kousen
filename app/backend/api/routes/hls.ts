@@ -1,6 +1,6 @@
 import fs, { createReadStream, existsSync } from "fs";
 import path from "path";
-import { getTorrentFile } from "../../torrentHandler";
+import { getTorrentFile, getTorrentInfo } from "../../torrentHandler";
 import { withAuth } from '../../auth/middleware'
 import { db, activeStreams as activeStreamsTable } from "../../db";
 import { eq } from "drizzle-orm";
@@ -356,7 +356,11 @@ export async function handleHLSRequest(request: Request): Promise<Response> {
       console.warn("[HLS] Subtitle check error:", err);
     }
 
-    await saveTorrentEntry(userId, infoHash, fileIndex);
+    if (!fileName) {
+      const info = getTorrentInfo(infoHash);
+      const fileNameResolved = info?.files?.[Number(fileIndex)]?.name || "Unknown";
+      await saveTorrentEntry(userId, infoHash, fileIndex, fileNameResolved);
+    }
 
     return new Response(
       JSON.stringify({

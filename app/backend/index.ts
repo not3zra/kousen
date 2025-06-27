@@ -18,6 +18,10 @@ import { handleProgressRequest } from './api/routes/progress'
 
 import { handleContinueRequest } from './api/routes/continue'
 
+import { handleHistoryRequest } from './api/routes/history'
+
+import { handleLogout } from './api/routes/logout'
+
 const PORT = Bun.env.PORT || "3001"; 
 
 console.log(`Bun backend server starting on port ${PORT}`);
@@ -40,7 +44,7 @@ const server = Bun.serve({
                 status: 204, 
                 headers: {
                     'Access-Control-Allow-Origin': ALLOWED_ORIGIN,
-                    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS, HEAD',
+                    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS, HEAD, DELETE',
                     'Access-Control-Allow-Headers': 'Authorization, Content-Type, Range, Cookie, Accept', 
                     'Access-Control-Max-Age': '86400',
                     'Access-Control-Allow-Credentials': 'true', 
@@ -81,6 +85,12 @@ const server = Bun.serve({
         }
         else if (path.startsWith('/api/continue')){
             response = await handleContinueRequest(req);
+        }
+        else if (path.startsWith('/api/history')){
+            response = await handleHistoryRequest(req);
+        }
+        else if (path.startsWith('/api/logout')){
+            response = await handleLogout(req);
         }
         else if (path === '/') {
             response = new Response("The home page works lol", { status: 200 });

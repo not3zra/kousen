@@ -149,7 +149,7 @@ export async function handleStreamRequest(req: Request): Promise<Response> {
             status = 200;
         }
 
-        await saveTorrentEntry(userId, infoHash, String(fileIndex));
+        await saveTorrentEntry(userId, infoHash, String(fileIndex), fileInfo.name);
 
         return new Response(fileStream as any, { status, headers });
     }

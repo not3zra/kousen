@@ -1,6 +1,3 @@
-// app/api/proxy-captions/[infoHash]/[fileIndex]/route.ts
-// This file defines a dynamic API route for the Next.js App Router.
-
 import { NextRequest, NextResponse } from 'next/server';
 
 // Your backend URL where the actual captions API resides
@@ -84,3 +81,4 @@ export async function OPTIONS() {
     },
   });
 }
+
