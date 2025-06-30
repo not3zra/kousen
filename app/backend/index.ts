@@ -22,6 +22,8 @@ import { handleHistoryRequest } from './api/routes/history'
 
 import { handleLogout } from './api/routes/logout'
 
+import { handleHealthCheck } from './api/routes/health'
+
 const PORT = Bun.env.PORT || "3001"; 
 
 console.log(`Bun backend server starting on port ${PORT}`);
@@ -91,6 +93,9 @@ const server = Bun.serve({
         }
         else if (path.startsWith('/api/logout')){
             response = await handleLogout(req);
+        }
+        else if (path.startsWith('/api/health')){
+            response = await handleHealthCheck(req);
         }
         else if (path === '/') {
             response = new Response("The home page works lol", { status: 200 });
