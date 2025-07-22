@@ -120,13 +120,13 @@ const server = Bun.serve({
 process.on('unhandledRejection', (reason, promise) => {
     console.error('CRITICAL ERROR: Unhandled Rejection at:', promise, 'reason:', reason);
     
-    process.exit(1); 
+    // process.exit(1); 
 });
 
 process.on('uncaughtException', (error) => {
     console.error('CRITICAL ERROR: Uncaught Exception:', error);
 
-    process.exit(1); 
+    // process.exit(1); 
 });
 
 
