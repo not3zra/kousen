@@ -177,7 +177,7 @@ export async function handleHLSRequest(request: Request): Promise<Response> {
     }
 
     const streamKey = infoHash + fileIndex;
-    const basePath = path.join("C:/tmp/hls", infoHash, fileIndex);
+    const basePath = path.join("./tmp/hls", infoHash, fileIndex);
 
     // Handle segment/subtitle/playlist file requests
     if (fileName) {
@@ -397,6 +397,31 @@ async function startFFmpegHLS(
   console.log(`[startFFmpegHLS] Creating output directory: ${outputDir}`);
   await fs.promises.mkdir(outputDir, { recursive: true });
 
+  const indexM3u8Path = path.join(outputDir, "index.m3u8");
+  const masterM3u8Path = path.join(outputDir, "master.m3u8");
+
+  // Get a list of existing files in the output directory
+  let existingFiles: string[] = [];
+  try {
+    existingFiles = await fs.promises.readdir(outputDir);
+  } catch (e: any) {
+    console.warn(`[startFFmpegHLS] Could not read directory ${outputDir} for cleanup: ${e.message}`);
+  }
+
+  // Files to specifically delete on restart
+  const filesToDelete = [
+    indexM3u8Path,
+    masterM3u8Path,
+    ...existingFiles.filter(f => f.startsWith('subtitle_') && f.endsWith('.vtt')) // Add all subtitle VTTs
+  ];
+
+  for (const filePath of filesToDelete) {
+    const fullPath = path.join(outputDir, filePath); // Ensure full path if filtering by name
+    if (existsSync(fullPath)) {
+      console.log(`[startFFmpegHLS] Deleting old file: ${fullPath}`);
+      await fs.promises.unlink(fullPath).catch(e => console.warn(`Failed to delete old file ${fullPath}: ${e.message}`));
+    }
+  }
   const fileStream = getTorrentFile(infoHash, fileIndex);
   if (!fileStream) throw new Error("Torrent file stream not found");
 
