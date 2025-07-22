@@ -31,6 +31,7 @@ export default function HeaderWrapper() {
         });
         const data = await res.json();
         setTorrentList(data);
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
       } catch (err) {
         setError('Failed to load history.');
       } finally {

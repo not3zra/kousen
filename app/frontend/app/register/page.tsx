@@ -17,10 +17,10 @@ export default function RegisterPage() {
   // Function to evaluate password strength
   const evaluatePasswordStrength = (pwd: string) => {
     let strength = 0;
-    if (pwd.length > 7) strength++; // At least 8 characters
-    if (pwd.match(/[a-z]/) && pwd.match(/[A-Z]/)) strength++; // Mixed case
-    if (pwd.match(/\d/)) strength++; // Contains number
-    if (pwd.match(/[^a-zA-Z0-9]/)) strength++; // Contains special character
+    if (pwd.length > 7) strength++; 
+    if (pwd.match(/[a-z]/) && pwd.match(/[A-Z]/)) strength++; 
+    if (pwd.match(/\d/)) strength++; 
+    if (pwd.match(/[^a-zA-Z0-9]/)) strength++; 
     setPasswordStrength(strength);
   };
 
@@ -62,12 +62,11 @@ export default function RegisterPage() {
 
       const data = await response.json();
 
-      if (response.ok) { // Check if the response status is in the 200 range (e.g., 201 Created)
+      if (response.ok) { 
         console.log('Registration successful!', data);
-        alert(data.message || 'Registration successful! Redirecting to login...'); // Display success message from API
-        router.push('/login'); // Redirect to login page after successful registration
+        alert(data.message || 'Registration successful! Redirecting to login...'); 
+        router.push('/login'); 
       } else {
-        // Handle API errors (e.g., username already taken, invalid request body)
         setError(data.error || 'Registration failed. Please try again.');
       }
     } catch (err) {

@@ -489,9 +489,6 @@ export default function HlsPlayerComponent({ infoHash, fileIndex, fileName }: Hl
 
   // New callback specifically for onDoubleClick on the main wrapper
   const handleWrapperDoubleClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
-    // This callback ensures only React.MouseEvent<HTMLDivElement> is passed,
-    // which satisfies the onDoubleClick prop type.
-    // It then calls the more general handleFullScreenToggle.
     handleFullScreenToggle(e as never);
   }, [handleFullScreenToggle]);
 
@@ -699,12 +696,9 @@ export default function HlsPlayerComponent({ infoHash, fileIndex, fileName }: Hl
   }
 
   // Determine if the central play/pause button should be visually present
-  // It should be visible when the video is NOT playing.
   const isCentralButtonVisible = !isPlaying;
 
   // Determine if the central play/pause button should capture pointer events.
-  // It should only capture events if it's visible AND controls are NOT currently shown.
-  // This allows clicks to pass through to the video or controls when controls are active.
   const isCentralButtonInteractive = isCentralButtonVisible && !showControls;
 
   
@@ -713,7 +707,6 @@ export default function HlsPlayerComponent({ infoHash, fileIndex, fileName }: Hl
     <div
       ref={playerWrapperRef}
       className="relative w-full h-full bg-black flex items-center justify-center rounded-lg overflow-hidden group font-sans"
-      // Use the dedicated handleWrapperDoubleClick for this prop
       onDoubleClick={handleWrapperDoubleClick}
       onTouchStart={handleTouchStart}
       onMouseMove={handleMouseMove}
@@ -723,7 +716,7 @@ export default function HlsPlayerComponent({ infoHash, fileIndex, fileName }: Hl
         ref={videoRef}
         className="w-full h-full object-contain"
         aria-label={`Video player for ${fileName}`}
-        onClick={handleVideoClick} // Ensure this is present for video area click
+        onClick={handleVideoClick}
       >
         Your browser does not support the video tag.
       </video>
@@ -881,7 +874,7 @@ export default function HlsPlayerComponent({ infoHash, fileIndex, fileName }: Hl
 
         {/* Fullscreen Toggle Button */}
         <button
-          onClick={(e) => handleFullScreenToggle(e)} // Pass event to stop propagation
+          onClick={(e) => handleFullScreenToggle(e)}
           className="text-white text-xl p-2 rounded-full hover:bg-white/10 transition-colors"
           aria-label={isFullScreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
         >

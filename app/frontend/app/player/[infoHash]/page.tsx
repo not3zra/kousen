@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { fetchTorrentInfo } from "@/lib/api";
 import { TorrentInfo as TorrentInfoType, TorrentFile } from "@/types/torrent";
-import FileSelector from "@/components/FileSelector"; // Keep this import for the FileSelector component
+import FileSelector from "@/components/FileSelector";
 import { isStreamableVideo } from "@/lib/utils";
 import { withAuth } from "@/components/WithAuth";
 
@@ -25,7 +25,7 @@ function AutoRedirectStream() {
     const loadTorrent = async () => {
       try {
         const data = await fetchTorrentInfo(infoHash as string);
-        setTorrentInfo(data); // Always update torrentInfo
+        setTorrentInfo(data); 
 
         if (data.ready) {
             clearInterval(intervalId); // Stop polling once metadata is ready

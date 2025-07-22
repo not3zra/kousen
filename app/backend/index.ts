@@ -28,7 +28,7 @@ const PORT = Bun.env.PORT || "3001";
 
 console.log(`Bun backend server starting on port ${PORT}`);
 
-const ALLOWED_ORIGIN = Bun.env.FRONTEND_URL || "http://localhost:3000";
+const ALLOWED_ORIGIN = Bun.env.FRONTEND_URL || 'http://localhost:3000';
 
 const server = Bun.serve({
     port: PORT,
@@ -56,7 +56,6 @@ const server = Bun.serve({
 
         let response: Response;
 
-        // Basic routing based on the request path
 
         // Route for torrent management API
         if (path.startsWith('/api/torrent')) {
@@ -120,16 +119,14 @@ const server = Bun.serve({
 
 process.on('unhandledRejection', (reason, promise) => {
     console.error('CRITICAL ERROR: Unhandled Rejection at:', promise, 'reason:', reason);
-    // Log the error and consider if you want to exit the process or try to recover.
-    // For debugging, it's often best to let it crash to get the full stack trace.
-    // process.exit(1); 
+    
+    process.exit(1); 
 });
 
 process.on('uncaughtException', (error) => {
     console.error('CRITICAL ERROR: Uncaught Exception:', error);
-    // This is a synchronous error, the process is in a bad state.
-    // Log the error and gracefully exit.
-    // process.exit(1); 
+
+    process.exit(1); 
 });
 
 

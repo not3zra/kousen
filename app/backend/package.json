@@ -19,6 +19,7 @@
   },
 
   "scripts": {
+  "start": "bun run ./index.ts ",
   "dev": "bun --watch index.ts",
   "test": "jest"
   }

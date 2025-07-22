@@ -1,10 +1,7 @@
-// VideoPlayer.tsx
-'use client'; // This is a Client Component
+'use client'; 
 
 import React, { useRef, useState, useEffect, useCallback, useMemo } from 'react';
 import { useVideoProgress } from '@/hooks/useVideoProgress';
-// Assuming TorrentFile type is defined here or imported
-// For this example, I'll define a dummy type if not provided to make it runnable
 type TorrentFile = {
   originalIndex: number;
   name: string;
@@ -23,7 +20,7 @@ const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:300
 // Helper function to determine if a file is a common video format (excluding MP4)
 const isTranscodableVideoFormat = (fileName: string): boolean => {
   const ext = fileName.split('.').pop()?.toLowerCase();
-  const transcodableExtensions = ['mkv', 'avi', 'mov', 'wmv', 'flv', 'ts', 'vob', 'mpg', 'mpeg', 'webm']; // Added webm, as sometimes it can be problematic too.
+  const transcodableExtensions = ['mkv', 'avi', 'mov', 'wmv', 'flv', 'ts', 'vob', 'mpg', 'mpeg', 'webm'];
   return transcodableExtensions.includes(ext || '');
 };
 
@@ -39,7 +36,7 @@ export default function VideoPlayer({
   
   useVideoProgress(videoRef, infoHash, fileIndex);  
   const [isPlaying, setIsPlaying] = useState(false);
-  const [isInitialLoading, setIsInitialLoading] = useState(true); // NEW: State for initial loading screen
+  const [isInitialLoading, setIsInitialLoading] = useState(true); 
   const [isBuffering, setIsBuffering] = useState(false); 
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -60,7 +57,7 @@ export default function VideoPlayer({
   const isDraggingRef = useRef(false);
   const loggedShowingSubtitleRef = useRef<number | null>(null);
 
-  // New refs for click/double-click handling
+  // refs for click/double-click handling
   const lastClickTimeRef = useRef<number>(0);
   const clickTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const doubleActionPreventedPlayPauseRef = useRef<boolean>(false); // Flag to prevent play/pause on double click/tap
@@ -157,32 +154,28 @@ export default function VideoPlayer({
       fetchDurationFromEndpoint();
     } else {
       console.log(`[${new Date().toISOString()}] File "${fileName}" is directly playable, relying on video metadata for duration.`);
-      // For directly playable formats, we'll wait for loadedmetadata event (handled in handleLoadedMetadata)
     }
 
     return () => {
       isMounted = false;
     };
-  }, [infoHash, fileIndex, fileName, requiresTranscoding]); // Add fileName and requiresTranscoding to dependencies
+  }, [infoHash, fileIndex, fileName, requiresTranscoding]); 
 
 
-  // Video event handlers using useCallback for stability
+  // Video event handlers 
   const handlePlayPause = useCallback(() => {
     if (videoRef.current) {
       console.log(`[DEBUG] handlePlayPause triggered. Before action - isPlaying: ${isPlaying}, video.paused: ${videoRef.current.paused}, video.readyState: ${videoRef.current.readyState}, video.networkState: ${videoRef.current.networkState}`);
       if (videoRef.current.paused) {
-        // Removed optimistic setIsPlaying(true) here.
-        // Let the 'play' event listener (onPlayEvent) update isPlaying to true ONLY when video actually starts playing.
+       
         videoRef.current.play().then(() => {
           console.log("[DEBUG] video.play() Promise resolved. Video should be playing now.");
-          // Check video properties immediately after promise resolves
           if (videoRef.current) {
             console.log(`[DEBUG] After play() resolved - video.paused: ${videoRef.current.paused}, video.readyState: ${videoRef.current.readyState}, video.networkState: ${videoRef.current.networkState}, video.error: ${videoRef.current.error?.message || 'No error'}`);
           }
         }).catch(error => {
           console.error("[DEBUG] Error attempting to play video from handlePlayPause catch block:", error);
           setIsBuffering(false);
-          // Also check properties on error
           if (videoRef.current) {
             console.log(`[DEBUG] After play() rejected - video.paused: ${videoRef.current.paused}, video.readyState: ${videoRef.current.readyState}, video.networkState: ${videoRef.current.networkState}, video.error: ${videoRef.current.error?.message || 'No error'}`);
           }
@@ -191,10 +184,9 @@ export default function VideoPlayer({
       } else {
         videoRef.current.pause();
         console.log("[DEBUG] Called video.pause(). Waiting for 'pause' event to update isPlaying.");
-        // isPlaying will be set to false by onPauseEvent
       }
     }
-  }, [isPlaying]); // Keep isPlaying as dependency for logging current state
+  }, [isPlaying]); 
 
   const handleTimeUpdate = useCallback(() => {
     if (videoRef.current) {
@@ -210,7 +202,7 @@ export default function VideoPlayer({
         console.log(`[${new Date().toISOString()}] Set duration from video metadata: ${videoRef.current.duration} seconds`);
         setDuration(videoRef.current.duration);
       }
-      setIsInitialLoading(false); // Set initial loading to false here
+      setIsInitialLoading(false); 
     }
   }, [duration]);
 
@@ -282,12 +274,8 @@ export default function VideoPlayer({
     }
   }, []);
 
-  const handleFullScreenToggle = useCallback((e?: React.MouseEvent<HTMLButtonElement> | React.TouchEvent<HTMLButtonElement> | MouseEvent | KeyboardEvent | Event) => {
-    // Prevent default behavior for keyboard events that might trigger scrolling, or text selection on double click
+  const handleFullScreenToggle = useCallback((e?: React.MouseEvent<HTMLButtonElement> | React.MouseEvent<HTMLDivElement> | React.TouchEvent<HTMLButtonElement> | MouseEvent | KeyboardEvent | Event) => {
     if (e && 'preventDefault' in e) { e.preventDefault(); }
-    // Removed: if (e && 'stopPropagation' in e) { e.stopPropagation(); } // This was causing issues with double-click/tap
-
-    // Set flag when fullscreen is triggered, indicating a double action
     doubleActionPreventedPlayPauseRef.current = true; 
 
     if (playerWrapperRef.current) {
@@ -299,13 +287,12 @@ export default function VideoPlayer({
         document.exitFullscreen();
       }
     }
-    // Reset the flag after a brief moment to allow single clicks to work again
     setTimeout(() => {
       doubleActionPreventedPlayPauseRef.current = false;
     }, 50); 
   }, []);
 
-  // Handle showing/hiding controls on mouse move (desktop)
+  // Handle showing/hiding controls on mouse move 
   const handleMouseMove = useCallback(() => {
     setShowControls(true);
     if (controlsTimeoutRef.current) {
@@ -327,10 +314,10 @@ export default function VideoPlayer({
     }
   }, []);
 
-  const handleSubtitleToggle = useCallback(() => {
-    setShowSubtitleDropdown(prevState => !prevState);
-    if (!showSubtitleDropdown) setCurrentSubtitlePanel('selector');
-  }, [showSubtitleDropdown]); 
+  // const handleSubtitleToggle = useCallback(() => {
+  //   setShowSubtitleDropdown(prevState => !prevState);
+  //   if (!showSubtitleDropdown) setCurrentSubtitlePanel('selector');
+  // }, [showSubtitleDropdown]); 
 
   const handleKeyDown = useCallback((event: KeyboardEvent) => {
     if (!videoRef.current) return;
@@ -363,13 +350,13 @@ export default function VideoPlayer({
         break;
       case 'KeyF':
         event.preventDefault();
-        handleFullScreenToggle(event); // Pass event
+        handleFullScreenToggle(event);
         break;
-      case 'KeyM': // M for Mute/Unmute
+      case 'KeyM': 
         event.preventDefault();
         handleMuteToggle();
         break;
-      case 'KeyC': // C for Captions/Subtitles Toggle
+      case 'KeyC': 
         event.preventDefault();
         // Toggle the subtitle dropdown or the active track directly if no dropdown is needed for single track
         if (srtSubtitleFiles.length > 0) {
@@ -383,9 +370,8 @@ export default function VideoPlayer({
         }
         break;
     }
-  }, [handlePlayPause, handleFullScreenToggle, handleMuteToggle, srtSubtitleFiles, selectedSubtitleFileIndex]); // Added new dependencies
+  }, [handlePlayPause, handleFullScreenToggle, handleMuteToggle, srtSubtitleFiles, selectedSubtitleFileIndex]); 
 
-  // NEW: handlePlayerClick for single/double click differentiation
   const handlePlayerClick = useCallback(() => {
     const now = new Date().getTime();
     const DBL_ACTION_THRESHOLD = 100; // Threshold for double click/tap
@@ -396,27 +382,23 @@ export default function VideoPlayer({
     }
 
     if (lastClickTimeRef.current && (now - lastClickTimeRef.current) < DBL_ACTION_THRESHOLD) {
-      // This is the second click of a double-click sequence
-      doubleActionPreventedPlayPauseRef.current = true; // Signal to prevent play/pause
-      lastClickTimeRef.current = 0; // Reset for next sequence
-      // The onDoubleClick event will fire and handle fullscreen
+      doubleActionPreventedPlayPauseRef.current = true; 
+      lastClickTimeRef.current = 0;
     } else {
-      // This is the first click, or a single click.
       lastClickTimeRef.current = now;
       clickTimeoutRef.current = setTimeout(() => {
-        // If after the threshold, doubleActionPreventedPlayPauseRef is still false, it's a single click
         if (!doubleActionPreventedPlayPauseRef.current) {
-          handlePlayPause(); // Execute play/pause for single click
+          handlePlayPause();
         }
-        lastClickTimeRef.current = 0; // Reset for next click sequence
-        doubleActionPreventedPlayPauseRef.current = false; // Reset the flag
+        lastClickTimeRef.current = 0;
+        doubleActionPreventedPlayPauseRef.current = false;
       }, DBL_ACTION_THRESHOLD);
     }
   }, [handlePlayPause]);
 
   const handleTouchStart = useCallback((event: React.TouchEvent<HTMLDivElement>) => {
     const now = new Date().getTime();
-    const DBL_TAP_THRESHOLD = 300; // Same as DBL_ACTION_THRESHOLD
+    const DBL_TAP_THRESHOLD = 300; 
 
     if (tapTimeoutRef.current) {
       clearTimeout(tapTimeoutRef.current);
@@ -424,21 +406,18 @@ export default function VideoPlayer({
     }
 
     if (lastTapTimeRef.current && (now - lastTapTimeRef.current) < DBL_TAP_THRESHOLD) {
-      // Double tap detected
-      event.preventDefault(); // Prevent default browser behavior (e.g., zoom)
-      doubleActionPreventedPlayPauseRef.current = true; // Signal to prevent play/pause
+      event.preventDefault(); 
+      doubleActionPreventedPlayPauseRef.current = true; 
       handleFullScreenToggle(event as never); 
-      lastTapTimeRef.current = 0; // Reset for next tap
-      // Reset the flag after a short delay, similar to double click handling
+      lastTapTimeRef.current = 0; 
       setTimeout(() => {
         doubleActionPreventedPlayPauseRef.current = false;
-      }, 50); // Small buffer
+      }, 50); 
     } else {
-      // First tap or single tap
+    
       lastTapTimeRef.current = now;
       tapTimeoutRef.current = setTimeout(() => {
-        lastTapTimeRef.current = 0; // Reset for next tap
-        // For touch, a single tap will eventually resolve to a click and be handled by handlePlayerClick
+        lastTapTimeRef.current = 0; 
       }, DBL_TAP_THRESHOLD);
     }
 
@@ -454,7 +433,7 @@ export default function VideoPlayer({
     }, 3000);
   }, [handleFullScreenToggle]);
 
-  // Event handlers for video element status (buffering, playing etc.)
+  // Event handlers for video element status 
   const onWaiting = useCallback(() => setIsBuffering(true), []);
   const onPlaying = useCallback(() => setIsBuffering(false), []);
   const onCanPlayThrough = useCallback(() => setIsBuffering(false), []);
@@ -499,7 +478,7 @@ export default function VideoPlayer({
       setIsFullScreen(!!document.fullscreenElement);
     };
 
-    // New: Monitor video state changes
+    //Monitor video state changes
     const logVideoStateChanges = () => {
       if (videoElement) {
         console.log(`[DEBUG_STATE] Video state changed - readyState: ${videoElement.readyState}, networkState: ${videoElement.networkState}, paused: ${videoElement.paused}, isPlaying state: ${isPlaying}`);
@@ -586,7 +565,7 @@ export default function VideoPlayer({
         if (tapTimeoutRef.current) {
           clearTimeout(tapTimeoutRef.current);
         }
-        if (clickTimeoutRef.current) { // Cleanup for click timeout
+        if (clickTimeoutRef.current) { 
           clearTimeout(clickTimeoutRef.current);
         }
       };
@@ -605,7 +584,6 @@ export default function VideoPlayer({
     if (videoRef.current) {
       videoRef.current.src = streamURL;
       videoRef.current.load();
-      // Auto-play on source change, but handle potential browser restrictions
       videoRef.current.play().catch(error => {
         console.warn("Autoplay after source change was prevented:", error);
         setIsPlaying(false);
@@ -704,7 +682,6 @@ export default function VideoPlayer({
         className="w-full h-full object-contain"
         autoPlay
         aria-label={`Video player for ${fileName}`}
-        // Removed onClick from here, as the wrapper handles it now
       >
         <source src={streamURL} type="video/mp4" /> {/* Always serve as MP4, either direct or transcoded */}
         Your browser does not support the video tag.
@@ -721,7 +698,7 @@ export default function VideoPlayer({
 
       {/* Initial Loading Screen Overlay (NEW) */}
       {isInitialLoading && (
-        <div className="absolute inset-0 flex items-center justify-center bg-black/90 backdrop-blur-md z-50"> {/* Higher z-index */}
+        <div className="absolute inset-0 flex items-center justify-center bg-black/90 backdrop-blur-md z-50"> 
           <div className="text-white text-xl flex flex-col items-center">
            <div className="flex space-x-2">
             {[`-0.3s`, `-0.15s`, `0s`].map((delay, i) => (
@@ -921,7 +898,7 @@ export default function VideoPlayer({
                         onClick={(e) => { e.stopPropagation(); setSelectedSubtitleFileIndex(null); setShowSubtitleDropdown(false); setHasUserExplicitlyDisabledSubtitles(true); }}
                         className={`w-full text-left py-1.5 px-2 text-sm rounded-md transition-colors duration-200 mb-1
                           ${selectedSubtitleFileIndex === null
-                            ? 'bg-red-700/70 text-white' // More subtle red for disabled
+                            ? 'bg-red-700/70 text-white' 
                             : 'text-gray-200 hover:bg-white/10'
                           }`}
                       >
@@ -933,7 +910,7 @@ export default function VideoPlayer({
                           onClick={(e) => { e.stopPropagation(); setSelectedSubtitleFileIndex(file.originalIndex); setShowSubtitleDropdown(false); setHasUserExplicitlyDisabledSubtitles(false); }}
                           className={`w-full text-left py-1.5 px-2 text-sm rounded-md transition-colors duration-200 truncate
                             ${file.originalIndex === selectedSubtitleFileIndex
-                              ? 'bg-white/15' // Subtle highlight for selected subtitle
+                              ? 'bg-white/15' 
                               : 'text-gray-200 hover:bg-white/10'
                             }`}
                         >
@@ -963,7 +940,6 @@ export default function VideoPlayer({
                     />
                     <span className="text-gray-400 text-xs">{subtitleFontSize.toFixed(1)} vmin</span>
                   </div>
-                  {/* Vertical Position setting removed as requested */}
                 </>
               )}
             </div>

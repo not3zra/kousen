@@ -1,5 +1,3 @@
-// components/FileSelector.tsx
-
 import { TorrentFile } from "@/types/torrent";
 
 /**

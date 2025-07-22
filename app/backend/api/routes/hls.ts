@@ -179,7 +179,7 @@ export async function handleHLSRequest(request: Request): Promise<Response> {
     const streamKey = infoHash + fileIndex;
     const basePath = path.join("C:/tmp/hls", infoHash, fileIndex);
 
-    // ✅ Handle segment/subtitle/playlist file requests
+    // Handle segment/subtitle/playlist file requests
     if (fileName) {
       const filePath = path.join(basePath, fileName);
 
@@ -218,7 +218,7 @@ export async function handleHLSRequest(request: Request): Promise<Response> {
       }
     }
 
-    // ✅ Wait for any pending stream operations for this user to complete
+    //  Wait for any pending stream operations for this user to complete
     const existingPendingPromise = pendingUserStreams.get(userId);
     if (existingPendingPromise) {
       try {
@@ -229,7 +229,7 @@ export async function handleHLSRequest(request: Request): Promise<Response> {
       }
     }
 
-    // ✅ Enforce one active stream per user
+    // Enforce one active stream per user
     const existing = await db
       .select()
       .from(activeStreamsTable)
@@ -257,7 +257,7 @@ export async function handleHLSRequest(request: Request): Promise<Response> {
       }
     }
 
-    // ✅ Start new stream if not already running (RACE CONDITION FIX)
+    // Start new stream if not already running 
     let streamPromise = activeStreams.get(streamKey);
     
     if (!activeStreams.has(streamKey)) {
@@ -313,7 +313,7 @@ export async function handleHLSRequest(request: Request): Promise<Response> {
 
     }
 
-    // Wait for the FFmpeg process to start (either from this request or a concurrent one)
+    // Wait for the FFmpeg process to start 
     try {
       await streamPromise;
     } catch (error) {
@@ -323,11 +323,11 @@ export async function handleHLSRequest(request: Request): Promise<Response> {
       });
     }
 
-    // ✅ Wait for index.m3u8 to appear
+    //  Wait for index.m3u8 to appear
     const playlistPath = path.join(basePath, "index.m3u8");
     await waitForFile(playlistPath, 60000);
 
-    // ✅ Handle subtitles
+    //  Handle subtitles
     const subtitleTracks: SubtitleTrack[] = [];
     try {
       const files = await fs.promises.readdir(basePath);

@@ -23,7 +23,7 @@ export default function LoginPage() {
     setIsLoading(true);
 
     try {
-      const response = await fetch('http://localhost:3001/api/auth/login', {
+      const response = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/api/auth/login`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -107,7 +107,6 @@ export default function LoginPage() {
           <svg className="absolute w-[150%] h-[150%] blur-3xl opacity-20 animate-slowPulse left-1/2 -translate-x-1/2 top-1/2 -translate-y-1/2" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">
             <path fill="url(#gradient-right)" d="M40.4,-56.6C53.5,-49.7,66.4,-39.8,69.1,-27.7C71.8,-15.5,64.2,-1.1,60.7,13.9C57.2,28.9,57.7,44.5,49.3,55.4C41,66.3,23.7,72.6,6.4,68.3C-10.9,63.9,-21.8,49,-34.3,38.2C-46.8,27.5,-60.9,21,-68.6,8.4C-76.3,-4.2,-77.6,-23,-67.9,-35.2C-58.2,-47.3,-37.6,-52.8,-21.1,-58.9C-4.6,-64.9,7.7,-71.5,21.5,-70.7C35.3,-70,50.7,-61.6,40.4,-56.6Z" transform="translate(100 100)" />
             <defs>
-              {/* IMPORTANT: Unique ID for this specific gradient */}
               <linearGradient id="gradient-right" x1="0%" y1="0%" x2="100%" y2="100%">
                 <stop offset="0%" stopColor="#ec4899" />
                 <stop offset="50%" stopColor="#3b82f6" />

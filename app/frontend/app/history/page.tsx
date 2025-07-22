@@ -28,7 +28,7 @@ function History() {
                 setLoading(false);
             }catch(error : unknown){
                 if (error instanceof Error) {
-                    setError(error.message); // ✅ error.message is string
+                    setError(error.message); 
                 } else {
                     setError("An unknown error occurred");
                 }
