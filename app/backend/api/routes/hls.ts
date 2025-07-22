@@ -126,7 +126,7 @@ async function getFileInfo(infoHash: string, fileIndex: number) {
 
     fileStream.on("error", reject);
 
-    ffprobe.exited.then(({ code }) => {
+    ffprobe.exited.then((code) => {
       if (code === 0 && output) {
         try {
           const data = JSON.parse(output);
@@ -469,6 +469,12 @@ async function startFFmpegHLS(
     stdin: "pipe",
     stdout: "pipe",
     stderr: "pipe",
+    onExit(proc, code, signal) {
+    runningFFmpegProcesses.delete(streamKey);
+    console.log(`[startFFmpegHLS] FFmpeg exited with code ${code}, signal ${signal}`);
+    
+    cleanupOldSegments(outputDir).catch(console.error);
+  }
   });
 
   const streamKey = infoHash + fileIndex;
@@ -489,29 +495,22 @@ async function startFFmpegHLS(
     ffmpeg.kill();
   });
 
-  // Handle FFmpeg completion
-  ffmpeg.exited.then(async ({ code, signal }) => {
-    runningFFmpegProcesses.delete(streamKey);
-    console.log(`[startFFmpegHLS] FFmpeg exited with code ${code}, signal ${signal}`);
-    
-    cleanupOldSegments(outputDir).catch(console.error);
-  });
 }
 
-async function pipeToSink(readStream: import("stream").Readable, sink: Bun.FileSink) {
+async function pipeToSink(readStream: import("stream").Readable, sink: Bun.FileSink): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     let totalBytes = 0;
     let lastLogTime = Date.now();
-    
+
     readStream.on("data", (chunk) => {
       totalBytes += chunk.length;
-      
+
       const now = Date.now();
       if (now - lastLogTime > 5000) {
         console.log(`[pipeToSink] Progress: ${Math.round(totalBytes / 1024 / 1024)}MB piped`);
         lastLogTime = now;
       }
-      
+
       try {
         sink.write(chunk);
       } catch (e) {
@@ -520,26 +519,25 @@ async function pipeToSink(readStream: import("stream").Readable, sink: Bun.FileS
         reject(e);
       }
     });
-    
+
     readStream.on("end", () => {
       console.log(`[pipeToSink] Stream ended, total: ${Math.round(totalBytes / 1024 / 1024)}MB`);
-      sink.end();
+      try {
+        sink.end?.(); // optional chaining in case end() exists
+      } catch (e) {
+        console.error("[pipeToSink] Error closing sink:", e);
+      }
       resolve();
     });
-    
+
     readStream.on("error", (err) => {
       console.error("[pipeToSink] Read stream error:", err);
       readStream.destroy();
       reject(err);
     });
-
-    sink.on?.('error', (err: any) => {
-      console.error("[pipeToSink] Sink error:", err);
-      readStream.destroy();
-      reject(err);
-    });
   });
 }
+
 
 async function cleanupOldSegments(outputDir: string) {
   try {
