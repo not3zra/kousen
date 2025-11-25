@@ -151,6 +151,19 @@ export async function handleStreamRequest(req: Request): Promise<Response> {
 
         await saveTorrentEntry(userId, infoHash, String(fileIndex), fileInfo.name);
 
+        if (fileStream && req.signal) {
+            // Stop downloading when client disconnects
+            req.signal.addEventListener('abort', () => {
+                console.log(`[Stream] Client disconnected ${infoHash}:${fileIndex}`);
+                fileStream.destroy();
+                // Deselect file to stop background downloads
+                const engine = activeEngines.get(infoHash);
+                if (engine && engine.files[fileIndex]) {
+                    engine.files[fileIndex]?.deselect?.();
+                }
+            }, { once: true });
+        }
+
         return new Response(fileStream as any, { status, headers });
     }
 

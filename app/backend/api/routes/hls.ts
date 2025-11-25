@@ -6,6 +6,10 @@ import { db, activeStreams as activeStreamsTable } from "../../db";
 import { eq } from "drizzle-orm";
 import { saveTorrentEntry } from '../../utils/saveTorrentToDB'
 
+process.on('exit', () => cleanupAllStreams());
+process.on('SIGINT', () => { cleanupAllStreams(); process.exit(0); });
+process.on('SIGTERM', () => { cleanupAllStreams(); process.exit(0); });
+
 const activeStreams = new Map<string, Promise<void>>();
 const runningFFmpegProcesses = new Map<string, ReturnType<typeof Bun.spawn>>();
 const pendingUserStreams = new Map<string, Promise<void>>();
@@ -514,53 +518,65 @@ async function startFFmpegHLS(
     }
   })();
 
-  // Pipe torrent stream to FFmpeg
+  // Pipe torrent stream to FFmpeg with proper cleanup
   pipeToSink(fileStream, ffmpeg.stdin).catch((e) => {
-    console.error("[pipeToSink error]", e);
-    ffmpeg.kill();
+      console.error("[pipeToSink error]", e);
+      ffmpeg.kill('SIGKILL'); // Force kill on pipe failure
+      runningFFmpegProcesses.delete(streamKey);
+  });
+
+  // Also destroy the torrent stream if FFmpeg exits early
+  ffmpeg.exited.then(() => {
+      fileStream.destroy();
   });
 
 }
 
 async function pipeToSink(readStream: import("stream").Readable, sink: Bun.FileSink): Promise<void> {
-  return new Promise<void>((resolve, reject) => {
-    let totalBytes = 0;
-    let lastLogTime = Date.now();
+    return new Promise((resolve, reject) => {
+        let totalBytes = 0;
+        let lastLogTime = Date.now();
 
-    readStream.on("data", (chunk) => {
-      totalBytes += chunk.length;
+        readStream.on("data", (chunk) => {
+            totalBytes += chunk.length;
+            const now = Date.now();
+            if (now - lastLogTime > 5000) {
+                console.log(`[pipeToSink] Progress: ${Math.round(totalBytes / 1024 / 1024)}MB piped`);
+                lastLogTime = now;
+            }
 
-      const now = Date.now();
-      if (now - lastLogTime > 5000) {
-        console.log(`[pipeToSink] Progress: ${Math.round(totalBytes / 1024 / 1024)}MB piped`);
-        lastLogTime = now;
-      }
+            try {
+                sink.write(chunk);
+            } catch (e: any) {
+                // CRITICAL FIX: Ignore EPIPE (FFmpeg exited normally)
+                if (e.code === 'EPIPE' || e.code === 'ERR_STREAM_DESTROYED') {
+                    console.log(`[pipeToSink] Sink closed (FFmpeg exited), stopping pipe`);
+                    readStream.destroy();
+                    resolve(); // Not an error
+                } else {
+                    console.error("[pipeToSink] Write error:", e);
+                    readStream.destroy();
+                    reject(e);
+                }
+            }
+        });
 
-      try {
-        sink.write(chunk);
-      } catch (e) {
-        console.error("[pipeToSink] Error writing to sink:", e);
-        readStream.pause();
-        reject(e);
-      }
+        readStream.on("end", () => {
+            console.log(`[pipeToSink] Stream ended, total: ${Math.round(totalBytes / 1024 / 1024)}MB`);
+            try {
+                sink.end?.();
+            } catch (e) {
+                // Ignore end() errors
+            }
+            resolve();
+        });
+
+        readStream.on("error", (err) => {
+            console.error("[pipeToSink] Read stream error:", err);
+            readStream.destroy();
+            reject(err);
+        });
     });
-
-    readStream.on("end", () => {
-      console.log(`[pipeToSink] Stream ended, total: ${Math.round(totalBytes / 1024 / 1024)}MB`);
-      try {
-        sink.end?.(); // optional chaining in case end() exists
-      } catch (e) {
-        console.error("[pipeToSink] Error closing sink:", e);
-      }
-      resolve();
-    });
-
-    readStream.on("error", (err) => {
-      console.error("[pipeToSink] Read stream error:", err);
-      readStream.destroy();
-      reject(err);
-    });
-  });
 }
 
 

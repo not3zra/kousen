@@ -27,7 +27,8 @@ interface TorrentInfo {
     downloadPath?: string;
 }
 
-export const activeEngines = new Map<string, Torrent>();
+export const activeEngines = new Map<string, TorrentStream.TorrentEngine>();
+export const lastAccessed = new Map<string, number>();
 const torrentInfoMap = new Map<string, TorrentInfo>();
 const handledIdleEvents = new Set<string>();
 export const torrentEvents = new EventEmitter();
@@ -145,6 +146,8 @@ export function addTorrent(magnetLink: string): string {
             tmp: tmpPath,
             verify: false,
         });
+
+        lastAccessed.set(engine.infoHash, Date.now());
 
         logWithTimestamp(`Adding torrent: ${engine.infoHash}`);
         activeEngines.set(engine.infoHash, engine);
@@ -325,15 +328,23 @@ export function getTorrentInfo(infoHash: string): TorrentInfo | undefined {
 // Get torrent file for streaming
 export function getTorrentFile(infoHash: string, fileIndex: number, range?: { start: number; end: number }): Readable | undefined {
     const engine = activeEngines.get(infoHash);
+    
+    //Track last access for auto-cleanup
+    if (engine) {
+        lastAccessed.set(infoHash, Date.now());
+    }
+    
     if (!engine || !engine.files || fileIndex < 0 || fileIndex >= engine.files.length) {
         logWithTimestamp(`getTorrentFile failed: Invalid engine or fileIndex ${fileIndex} for ${infoHash}`);
         return undefined;
     }
+
     const file = engine.files[fileIndex];
     if (!file) {
         logWithTimestamp(`getTorrentFile failed: File at index ${fileIndex} not found for ${infoHash}`);
         return undefined;
     }
+
     try {
         const stream = file.createReadStream(range ? { start: range.start, end: range.end } : undefined);
         logWithTimestamp(`Streaming file: ${file.path} for ${infoHash}${range ? ` (range: ${range.start}-${range.end})` : ''}`);
@@ -394,7 +405,9 @@ process.on('beforeExit', () => {
     for (const engine of activeEngines.values()) {
         if (!(engine as any).__isDestroying) { // Only destroy if not already destroying
             logWithTimestamp(`Destroying engine ${engine.infoHash} on beforeExit.`);
-            engine.destroy();
+            engine.destroy(()=>{
+                logWithTimestamp(`Engine ${engine.infoHash} destroyed on beforeExit.`);
+            });
         } else {
              logWithTimestamp(`Engine ${engine.infoHash} already destroying on beforeExit. Skipping.`);
         }
@@ -404,4 +417,17 @@ process.on('beforeExit', () => {
     handledIdleEvents.clear();
     logWithTimestamp('Process beforeExit: Torrent engines destroyed and maps cleared.');
 });
+
+//Auto-cleanup idle torrents
+setInterval(() => {
+    const IDLE_TIMEOUT = 30 * 60 * 1000; // 30 minutes
+    const now = Date.now();
+    
+    for (const [hash, lastActive] of lastAccessed.entries()) {
+        if (now - lastActive > IDLE_TIMEOUT) {
+            console.log(`[Cleanup] Torrent ${hash} idle >30m. Removing.`);
+            removeTorrent(hash);
+        }
+    }
+}, 5 * 60 * 1000); // Every 5 minutes
 
