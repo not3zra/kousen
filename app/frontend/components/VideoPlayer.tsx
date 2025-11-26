@@ -103,7 +103,6 @@ export default function VideoPlayer({
         if (videoRef.current && typeof resumeTime === "number") {
           videoRef.current.currentTime = resumeTime;
         }
-        console.log(`The resume time is: ${ data?.[0]?.lastPosition ?? 0}`)
       } catch (err) {
         console.warn("Failed to fetch resume point", err);
       }
@@ -119,7 +118,6 @@ export default function VideoPlayer({
 
     const fetchDurationFromEndpoint = async (attempt = 1) => {
       try {
-        console.log(`[${new Date().toISOString()}] Fetching duration from /api/duration/${infoHash}/${fileIndex} (Attempt ${attempt})`);
         const durationResponse = await fetch(`${BACKEND_URL}/api/duration/${infoHash}/${fileIndex}`, {
           method: 'GET',
           headers: { 'Accept': 'application/json' },
@@ -132,7 +130,6 @@ export default function VideoPlayer({
 
         const durationData = await durationResponse.json();
         if (durationData?.duration && typeof durationData.duration === 'number' && durationData.duration > 0) {
-          console.log(`[${new Date().toISOString()}] Set duration from endpoint: ${durationData.duration} seconds`);
           if (isMounted) setDuration(durationData.duration); // Ensure component is still mounted
           return true;
         } else {
@@ -151,11 +148,8 @@ export default function VideoPlayer({
 
     // Only fetch duration from endpoint if transcoding is required
     if (requiresTranscoding) {
-      console.log(`[${new Date().toISOString()}] File "${fileName}" requires transcoding, attempting to fetch duration from backend.`);
       fetchDurationFromEndpoint();
-    } else {
-      console.log(`[${new Date().toISOString()}] File "${fileName}" is directly playable, relying on video metadata for duration.`);
-    }
+    } 
 
     return () => {
       isMounted = false;
@@ -166,28 +160,17 @@ export default function VideoPlayer({
   // Video event handlers 
   const handlePlayPause = useCallback(() => {
     if (videoRef.current) {
-      console.log(`[DEBUG] handlePlayPause triggered. Before action - isPlaying: ${isPlaying}, video.paused: ${videoRef.current.paused}, video.readyState: ${videoRef.current.readyState}, video.networkState: ${videoRef.current.networkState}`);
       if (videoRef.current.paused) {
-       
-        videoRef.current.play().then(() => {
-          console.log("[DEBUG] video.play() Promise resolved. Video should be playing now.");
-          if (videoRef.current) {
-            console.log(`[DEBUG] After play() resolved - video.paused: ${videoRef.current.paused}, video.readyState: ${videoRef.current.readyState}, video.networkState: ${videoRef.current.networkState}, video.error: ${videoRef.current.error?.message || 'No error'}`);
-          }
-        }).catch(error => {
-          console.error("[DEBUG] Error attempting to play video from handlePlayPause catch block:", error);
+        videoRef.current.play().catch(error => {
+          console.error("Error attempting to play video:", error);
           setIsBuffering(false);
-          if (videoRef.current) {
-            console.log(`[DEBUG] After play() rejected - video.paused: ${videoRef.current.paused}, video.readyState: ${videoRef.current.readyState}, video.networkState: ${videoRef.current.networkState}, video.error: ${videoRef.current.error?.message || 'No error'}`);
-          }
         });
-        console.log("[DEBUG] Called video.play(). Waiting for 'play' event to update isPlaying.");
       } else {
         videoRef.current.pause();
-        console.log("[DEBUG] Called video.pause(). Waiting for 'pause' event to update isPlaying.");
       }
     }
-  }, [isPlaying]); 
+  }, []);
+
 
   const handleTimeUpdate = useCallback(() => {
     if (videoRef.current) {
@@ -200,7 +183,6 @@ export default function VideoPlayer({
       setVolume(videoRef.current.volume);
       setIsMuted(videoRef.current.muted);
       if (videoRef.current.duration && !isNaN(videoRef.current.duration) && videoRef.current.duration > 0 && duration === 0) {
-        console.log(`[${new Date().toISOString()}] Set duration from video metadata: ${videoRef.current.duration} seconds`);
         setDuration(videoRef.current.duration);
       }
       setIsInitialLoading(false); 
@@ -452,11 +434,9 @@ export default function VideoPlayer({
     const playerWrapperElement = playerWrapperRef.current;
 
     const onPlayEvent = () => {
-      console.log("[DEBUG] Video 'play' event fired. Setting isPlaying to true.");
       setIsPlaying(true);
     }
     const onPauseEvent = () => {
-      console.log("[DEBUG] Video 'pause' event fired. Setting isPlaying to false.");
       setIsPlaying(false);
     }
 
@@ -479,12 +459,6 @@ export default function VideoPlayer({
       setIsFullScreen(!!document.fullscreenElement);
     };
 
-    //Monitor video state changes
-    const logVideoStateChanges = () => {
-      if (videoElement) {
-        console.log(`[DEBUG_STATE] Video state changed - readyState: ${videoElement.readyState}, networkState: ${videoElement.networkState}, paused: ${videoElement.paused}, isPlaying state: ${isPlaying}`);
-      }
-    };
 
     if (videoElement && playerWrapperElement) {
       // Primary video events
@@ -502,17 +476,6 @@ export default function VideoPlayer({
       videoElement.addEventListener('loadstart', onLoadStart);
       videoElement.addEventListener('stalled', onStalled);
       videoElement.addEventListener('suspend', onSuspend);
-      // State change monitoring
-      videoElement.addEventListener('loadstart', logVideoStateChanges);
-      videoElement.addEventListener('loadedmetadata', logVideoStateChanges);
-      videoElement.addEventListener('loadeddata', logVideoStateChanges);
-      videoElement.addEventListener('canplay', logVideoStateChanges);
-      videoElement.addEventListener('canplaythrough', logVideoStateChanges);
-      videoElement.addEventListener('waiting', logVideoStateChanges);
-      videoElement.addEventListener('playing', logVideoStateChanges);
-      videoElement.addEventListener('pause', logVideoStateChanges);
-      videoElement.addEventListener('ended', logVideoStateChanges);
-      videoElement.addEventListener('error', logVideoStateChanges); 
 
 
       // Document/Window level events
@@ -540,17 +503,6 @@ export default function VideoPlayer({
         videoElement.removeEventListener('loadstart', onLoadStart);
         videoElement.removeEventListener('stalled', onStalled);
         videoElement.removeEventListener('suspend', onSuspend);
-        // Clean up state change monitoring
-        videoElement.removeEventListener('loadstart', logVideoStateChanges);
-        videoElement.removeEventListener('loadedmetadata', logVideoStateChanges);
-        videoElement.removeEventListener('loadeddata', logVideoStateChanges);
-        videoElement.removeEventListener('canplay', logVideoStateChanges);
-        videoElement.removeEventListener('canplaythrough', logVideoStateChanges);
-        videoElement.removeEventListener('waiting', logVideoStateChanges);
-        videoElement.removeEventListener('playing', logVideoStateChanges);
-        videoElement.removeEventListener('pause', logVideoStateChanges);
-        videoElement.removeEventListener('ended', logVideoStateChanges);
-        videoElement.removeEventListener('error', logVideoStateChanges);
 
         document.removeEventListener('fullscreenchange', handleFullscreenChange);
         window.removeEventListener('keydown', handleKeyDown);
@@ -616,7 +568,6 @@ export default function VideoPlayer({
           const showTrack = () => {
             selectedTrack.mode = 'showing';
             if (loggedShowingSubtitleRef.current !== selectedSubtitleFileIndex) {
-              console.log(`Subtitle track set to showing: ${selectedTrack.label}`);
               loggedShowingSubtitleRef.current = selectedSubtitleFileIndex;
             }
           };
@@ -634,12 +585,10 @@ export default function VideoPlayer({
             }, 1000);
           }
         } else {
-          console.warn(`Selected subtitle track (index: ${selectedSubtitleFileIndex}) not found in video element's textTracks.`);
           loggedShowingSubtitleRef.current = null;
         }
       } else {
         if (loggedShowingSubtitleRef.current !== null) {
-          console.log("All subtitle tracks disabled.");
           loggedShowingSubtitleRef.current = null;
         }
       }

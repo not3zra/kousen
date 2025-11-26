@@ -235,12 +235,10 @@ export default function HlsPlayerComponent({ infoHash, fileIndex, fileName }: Hl
             const resumeTime = data?.[0]?.lastPosition;
 
             if (resumeTime && videoRef.current) {
-              console.log("[HLS Resume] Resume time fetched:", resumeTime);
               const video = videoRef.current;
 
               // Wait for metadata to be loaded
               if (video.readyState < 1) {
-                console.log("[HLS Resume] Waiting for loadedmetadata...");
                 await new Promise<void>((resolve) => {
                   const onLoadedMetadata = () => {
                     video.removeEventListener("loadedmetadata", onLoadedMetadata);
@@ -262,7 +260,6 @@ export default function HlsPlayerComponent({ infoHash, fileIndex, fileName }: Hl
 
               if (canResume) {
                 video.currentTime = resumeTime;
-                console.log("[HLS Resume] Resumed to:", video.currentTime);
               } else {
                 console.warn("[HLS Resume] Resume time not in buffer, skipping resume.");
               }

@@ -6,8 +6,6 @@ import { handleStreamRequest } from './api/routes/stream';
 
 import { handleAuthRequest} from './api/routes/auth'
 
-import { handleTranscodeRequest } from './api/routes/transcode' 
-
 import { handleCaptionsRequest } from './api/routes/captions'
 
 import { handleDurationRequest } from './api/routes/duration';

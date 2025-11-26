@@ -13,7 +13,7 @@ const SubtitleSelector: React.FC<SubtitleSelectorProps> = ({
   onSelect,
 }) => {
   if (!subtitleFiles || subtitleFiles.length === 0) {
-    return null; // Don't render anything if no subtitle files are available
+    return null; 
   }
 
   return (

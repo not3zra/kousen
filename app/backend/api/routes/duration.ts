@@ -119,8 +119,8 @@ export async function getAccurateVideoDuration(infoHash: string, fileIndex: numb
             });
 
             // Improved buffering strategy for MKV files
-            const MIN_BYTES = 2 * 1024 * 1024; // Reduced to 2MB for faster start
-            const MAX_PROBE_BYTES = 100 * 1024 * 1024; // Increased to 100MB for complex MKV files
+            const MIN_BYTES = 2 * 1024 * 1024;
+            const MAX_PROBE_BYTES = 100 * 1024 * 1024; 
             let bytesBuffered = 0;
             let bytesStreamed = 0;
             const bufferChunks: Buffer[] = [];
