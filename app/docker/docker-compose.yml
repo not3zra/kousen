@@ -13,6 +13,9 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile.frontend
+    environment:
+      - NEXT_PUBLIC_BACKEND_URL=http://localhost:8080  # For browser
+      - BACKEND_URL=http://backend:3001                 # For server-side routes
     ports:
       - "3000:3000"
     working_dir: /app

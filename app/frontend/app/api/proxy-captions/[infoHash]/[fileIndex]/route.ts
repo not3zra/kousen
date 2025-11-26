@@ -1,5 +1,5 @@
 
-const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:3001"
+const BACKEND_URL = "http://backend:3001"
 
 const BACKEND_CAPTIONS_BASE_URL = `${BACKEND_URL}/api/captions`;
 

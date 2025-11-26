@@ -600,9 +600,7 @@ export default function VideoPlayer({
     if (!videoElement) return;
 
     const setTrackModes = () => {
-      if (videoElement.textTracks.length === 0) {
-        return;
-      }
+      if (videoElement.textTracks.length === 0) return;
 
       for (let i = 0; i < videoElement.textTracks.length; i++) {
         videoElement.textTracks[i].mode = 'disabled';
@@ -612,11 +610,28 @@ export default function VideoPlayer({
         const selectedTrack = Array.from(videoElement.textTracks).find(
           track => track.label === (srtSubtitleFiles.find(f => f.originalIndex === selectedSubtitleFileIndex)?.name || 'Subtitle')
         );
+
         if (selectedTrack) {
-          selectedTrack.mode = 'showing';
-          if (loggedShowingSubtitleRef.current !== selectedSubtitleFileIndex) {
-            console.log(`Subtitle track set to showing: ${selectedTrack.label}`);
-            loggedShowingSubtitleRef.current = selectedSubtitleFileIndex;
+          // Wait for track to load before showing
+          const showTrack = () => {
+            selectedTrack.mode = 'showing';
+            if (loggedShowingSubtitleRef.current !== selectedSubtitleFileIndex) {
+              console.log(`Subtitle track set to showing: ${selectedTrack.label}`);
+              loggedShowingSubtitleRef.current = selectedSubtitleFileIndex;
+            }
+          };
+
+          if (selectedTrack.cues && selectedTrack.cues.length > 0) {
+            // Track already loaded
+            showTrack();
+          } else {
+            // Track not loaded yet - wait for it
+            selectedTrack.addEventListener('load', showTrack, { once: true });
+            selectedTrack.mode = 'hidden'; // Trigger loading
+            // Fallback in case load event doesn't fire
+            setTimeout(() => {
+              if (selectedTrack.mode !== 'showing') showTrack();
+            }, 1000);
           }
         } else {
           console.warn(`Selected subtitle track (index: ${selectedSubtitleFileIndex}) not found in video element's textTracks.`);
@@ -629,6 +644,7 @@ export default function VideoPlayer({
         }
       }
     };
+
 
     videoElement.addEventListener('loadeddata', setTrackModes);
     videoElement.addEventListener('canplay', setTrackModes);
