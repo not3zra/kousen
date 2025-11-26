@@ -96,7 +96,7 @@ export default function HeaderWrapper() {
 
   return (
     <header className="fixed top-0 left-0 right-0 z-30 bg-black backdrop-blur-sm px-6 py-3 flex items-center justify-between font-sans">
-      <div className="text-white text-xl font-semibold tracking-wider">LOGO</div>
+      <div className="text-white text-xl font-semibold tracking-wider">コウセン</div>
 
       <div className="relative flex items-center justify-center gap-5 h-8">
         {/* History Dropdown */}

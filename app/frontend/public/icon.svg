@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Solid Black Background -->
+  <rect width="512" height="512" fill="#000000" rx="64"/>
+  
+  <!-- White 光 Character -->
+  <text 
+    x="50%" 
+    y="50%" 
+    font-family="'Noto Sans JP', 'Microsoft YaHei', sans-serif" 
+    font-weight="bold" 
+    font-size="300" 
+    fill="#ffffff" 
+    text-anchor="middle" 
+    dominant-baseline="central"
+    dy="0"
+  >
+    光
+  </text>
+</svg>

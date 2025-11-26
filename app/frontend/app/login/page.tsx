@@ -118,7 +118,7 @@ export default function LoginPage() {
 
         {/* Login form content */}
         <div className="w-full max-w-md space-y-6 text-center relative z-10">
-          <h1 className="text-3xl md:text-4xl font-semibold">Placeholder Name</h1>
+          <h1 className="text-3xl md:text-4xl font-semibold">コウセン</h1>
           <p className="text-gray-400 text-sm">Access your account to stream instantly</p>
 
           <form onSubmit={handleLogin} className="space-y-4">

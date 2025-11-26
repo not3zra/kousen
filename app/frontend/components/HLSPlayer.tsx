@@ -42,7 +42,6 @@ export default function HlsPlayerComponent({ infoHash, fileIndex, fileName }: Hl
   const isDraggingRef = useRef(false);
 
   useVideoProgress(videoRef, infoHash, fileIndex);
-  const lastSavedTimeRef = useRef(0);
   const cleanupProgressListenerRef = useRef<() => void>(()=>{});
 
 
@@ -268,31 +267,6 @@ export default function HlsPlayerComponent({ infoHash, fileIndex, fileName }: Hl
                 console.warn("[HLS Resume] Resume time not in buffer, skipping resume.");
               }
             }
-
-            // Add progress tracking listener
-            const handleTimeUpdate = () => {
-              const currentTime = Math.floor(videoRef.current!.currentTime);
-              const now = Date.now();
-
-              if (currentTime > 10 && now - lastSavedTimeRef.current > 10000) {
-                fetch(`${BACKEND_URL}/api/progress`, {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    infoHash,
-                    fileIndex,
-                    position: currentTime,
-                  }),
-                  credentials: 'include',
-                });
-                lastSavedTimeRef.current = now;
-              }
-            };
-
-            videoRef.current?.addEventListener("timeupdate", handleTimeUpdate);
-            cleanupProgressListenerRef.current = () => {
-              videoRef.current?.removeEventListener("timeupdate", handleTimeUpdate);
-            };
           } catch (err) {
             console.warn("[HLS Resume] Failed to resume:", err);
           }
@@ -791,13 +765,13 @@ export default function HlsPlayerComponent({ infoHash, fileIndex, fileName }: Hl
           {/* Buffered progress */}
           <div
             className="absolute top-0 left-0 h-full bg-white/20 rounded-full transition-[width] duration-200 ease-in-out"
-            style={{ width: `${(buffered / duration) * 100}%` }}
+            style={{ width: `${duration > 0 ? (buffered / duration) * 100 : 0}%` }}
           />
 
           {/* Playback progress */}
           <div
             className="absolute top-0 left-0 h-full bg-gradient-to-r from-white via-gray-100 to-white/90 rounded-full transition-[width] duration-200 ease-in-out"
-            style={{ width: `${(currentTime / duration) * 100}%` }}
+            style={{ width: `${duration > 0 ? (currentTime / duration) * 100 : 0}%` }}
           />
 
           {/* Playhead thumb */}

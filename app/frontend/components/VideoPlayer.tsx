@@ -67,12 +67,13 @@ export default function VideoPlayer({
 
   // Stream URL based on file type
   const streamURL = useMemo(() => {
-    if (requiresTranscoding) {
-      console.log(`File "${fileName}" requires transcoding, using transcoded MP4 stream.`);
-      return `${BACKEND_URL}/api/transcode/${infoHash}/${fileIndex}`;
-    }
-    console.log(`File "${fileName}" is directly playable, using direct stream.`);
-    return `${BACKEND_URL}/api/stream/${infoHash}/${fileIndex}`;
+      // Only use direct stream for MP4 files
+      if (requiresTranscoding) {
+          console.log(`File "${fileName}" requires transcoding. ERROR: VideoPlayer should not be used for non-MP4 files!`);
+      }
+      
+      console.log(`File "${fileName}" is directly playable, using direct stream.`);
+      return `${BACKEND_URL}/api/stream/${infoHash}/${fileIndex}`;
   }, [infoHash, fileIndex, fileName, requiresTranscoding]);
 
   // Subtitle tracks
@@ -792,13 +793,13 @@ export default function VideoPlayer({
           {/* Buffered progress */}
           <div
             className="absolute top-0 left-0 h-full bg-white/20 rounded-full transition-[width] duration-200 ease-in-out"
-            style={{ width: `${(buffered / duration) * 100}%` }}
+            style={{ width: `${duration > 0 ? (buffered / duration) * 100 : 0}%` }}
           />
 
           {/* Playback progress */}
           <div
             className="absolute top-0 left-0 h-full bg-gradient-to-r from-white via-gray-100 to-white/90 rounded-full transition-[width] duration-200 ease-in-out"
-            style={{ width: `${(currentTime / duration) * 100}%` }}
+            style={{ width: `${duration > 0 ? (currentTime / duration) * 100 : 0}%` }}
           />
 
           {/* Playhead thumb */}
