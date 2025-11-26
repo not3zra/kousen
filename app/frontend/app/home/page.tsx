@@ -36,9 +36,9 @@ function Home({ username }: { username: string }) {
       </p>
       
       <form onSubmit={handleSubmit} className="w-full max-w-md">
-        <div className="relative group">
+        <div className="relative group mb-6">
           {/* Glowing animated border layer (only shows on focus) */}
-          <div className="absolute top-0 bottom-1 -inset-0.5 rounded-xl bg-gradient-to-r from-pink-500 via-blue-500 to-purple-500 opacity-0 blur-sm transition-opacity duration-700 group-focus-within:opacity-100 animate-glow pointer-events-none" />
+          <div className="absolute -inset-0.5 rounded-xl bg-gradient-to-r from-pink-500 via-blue-500 to-purple-500 opacity-0 blur-sm transition-opacity duration-700 group-focus-within:opacity-100 animate-glow pointer-events-none" />
 
           {/* Input field */}
           <input
@@ -47,7 +47,7 @@ function Home({ username }: { username: string }) {
             onChange={(e) => setMagnetURI(e.target.value)}
             placeholder="magnet:?xt=urn:btih:..."
             required
-            className="relative z-10 w-full px-4 py-3 mb-4 bg-zinc-900 border border-zinc-700 rounded-xl placeholder-zinc-500 text-sm focus:outline-none transition-all"
+            className="relative z-10 w-full px-4 py-3 bg-zinc-900 border border-zinc-700 rounded-xl placeholder-zinc-500 text-sm focus:outline-none transition-all"
           />
         </div>
 
