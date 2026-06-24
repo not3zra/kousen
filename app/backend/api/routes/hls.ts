@@ -14,6 +14,14 @@ const activeStreams = new Map<string, Promise<void>>();
 const runningFFmpegProcesses = new Map<string, ReturnType<typeof Bun.spawn>>();
 const pendingUserStreams = new Map<string, Promise<void>>();
 
+function getBaseUrl(req: Request): string {
+  const publicUrl = Bun.env.PUBLIC_URL;
+  if (publicUrl) return publicUrl;
+  const proto = req.headers.get('x-forwarded-proto') || 'http';
+  const host = req.headers.get('host') || 'localhost:3001';
+  return `${proto}://${host}`;
+}
+
 
 const HLS_CONFIG = {
   segmentDuration: 4,
@@ -348,7 +356,7 @@ export async function handleHLSRequest(request: Request): Promise<Response> {
             codec: "webvtt",
             language: "und",
             fileName: file,
-            url: `http://localhost:3001/api/hls/${infoHash}/${fileIndex}/${file}`,
+            url: `${getBaseUrl(request)}/api/hls/${infoHash}/${fileIndex}/${file}`,
           });
         }
       }
@@ -370,8 +378,8 @@ export async function handleHLSRequest(request: Request): Promise<Response> {
       JSON.stringify({
         playlistUrl:
           subtitleTracks.length > 0
-            ? `http://localhost:3001/api/hls/${infoHash}/${fileIndex}/master.m3u8`
-            : `http://localhost:3001/api/hls/${infoHash}/${fileIndex}/index.m3u8`,
+            ? `${getBaseUrl(request)}/api/hls/${infoHash}/${fileIndex}/master.m3u8`
+            : `${getBaseUrl(request)}/api/hls/${infoHash}/${fileIndex}/index.m3u8`,
         segmentDuration: 4,
         targetLatency: 6,
         subtitles: subtitleTracks,

@@ -7,7 +7,10 @@ export type JWTUserPayload = {
   userId?: string;
 };
 
-const JWT_SECRET = Bun.env.JWT_SECRET!
+const JWT_SECRET = Bun.env.JWT_SECRET;
+if (!JWT_SECRET) {
+  throw new Error("JWT_SECRET environment variable is required");
+}
 
 export async function registerUser(username: string, password: string): Promise<{ success?: boolean, error?: string }> {
   const existing = await db.select().from(users).where(eq(users.username, username)).get();

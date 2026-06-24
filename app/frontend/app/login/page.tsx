@@ -35,8 +35,7 @@ export default function LoginPage() {
 
       const data = await response.json();
 
-      if (response.ok) { // Check if the response status is in the 200 range
-        console.log('Login successful!', data);
+      if (response.ok) {
         // Redirect to the home page or dashboard
         router.push('/home');
       } else {

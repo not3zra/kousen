@@ -1,24 +1,17 @@
 import { TorrentInfo } from "@/types/torrent";
-import axios from "axios";
 
-export async function fetchTorrentInfo(infoHash: string): Promise<TorrentInfo>{
+const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:3001';
 
-    try{
-        const res = await axios.get(`http://localhost:3001/api/torrent/${infoHash}`);
-        const torrentInfo = res.data;
-        return torrentInfo
-    }
-    catch(error){
-        throw new Error("Failed to fetch torrent info.")
-        console.log(error);
-    };
-
+export async function fetchTorrentInfo(infoHash: string): Promise<TorrentInfo> {
+    const res = await fetch(`${BACKEND_URL}/api/torrent/${infoHash}`);
+    if (!res.ok) throw new Error("Failed to fetch torrent info.");
+    return res.json();
 }
 
 
 export async function addTorrent(magnetURI: string): Promise<{ infoHash: string } | { error: string }> {
   try {
-    const res = await fetch("http://localhost:3001/api/torrent/add", {
+    const res = await fetch(`${BACKEND_URL}/api/torrent/add`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ magnetURI }),

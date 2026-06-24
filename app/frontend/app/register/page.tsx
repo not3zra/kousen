@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { toast } from 'sonner';
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -52,7 +53,7 @@ export default function RegisterPage() {
     setIsLoading(true);
 
     try {
-      const response = await fetch('http://localhost:3001/api/auth/register', {
+      const response = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:3001'}/api/auth/register`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -63,8 +64,7 @@ export default function RegisterPage() {
       const data = await response.json();
 
       if (response.ok) { 
-        console.log('Registration successful!', data);
-        alert(data.message || 'Registration successful! Redirecting to login...'); 
+        toast.success(data.message || 'Registration successful! Redirecting to login...'); 
         router.push('/login'); 
       } else {
         setError(data.error || 'Registration failed. Please try again.');

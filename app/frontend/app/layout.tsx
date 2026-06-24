@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Questrial } from "next/font/google";
+import { Toaster } from "sonner";
 import HeaderWrapper from "@/components/HeaderWrapper"; 
 import "./globals.css";
 
@@ -26,6 +27,7 @@ export default function RootLayout({
         className={`${outfit.variable} font-sans antialiased`}
       >
         <HeaderWrapper/>
+        <Toaster position="bottom-right" />
         {children}
       </body>
     </html>

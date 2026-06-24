@@ -207,10 +207,6 @@ export function addTorrent(magnetLink: string): string {
                         fs.mkdirSync(outputDir, { recursive: true });
                         logWithTimestamp(`Created output directory: ${outputDir}`);
                     }
-                    if (!fs.existsSync(outputPath)) {
-                        fs.writeFileSync(outputPath, '');
-                        logWithTimestamp(`Created placeholder file: ${outputPath}`);
-                    }
                 } catch (error) {
                     console.error(`Error creating placeholder for ${outputPath}: ${error}`);
                 }
